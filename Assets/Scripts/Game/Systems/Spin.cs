@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using Unity.Collections;
+using UnityEngine;
 using Unity.Entities;
 
 [ClientOnlyComponent]
@@ -23,12 +24,13 @@ public partial class SpinSystem : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        var spinnerArray = Group.ToComponentArray<Spin>();
+        var entityArray = Group.ToEntityArray(Allocator.Temp);
         float dt = m_world.frameDuration;
-        for(int i = 0, c = spinnerArray.Length; i<c; i++)
+        for(int i = 0, c = entityArray.Length; i<c; i++)
         {
-            var g = spinnerArray[i];
-            g.gameObject.transform.Rotate(g.rotationAxis, g.speed * dt);
+            var g = EntityManager.GetComponentObject<Spin>(entityArray[i]);
+            g.transform.Rotate(g.rotationAxis, g.speed * dt);
         }
+        entityArray.Dispose();
     }
 }
