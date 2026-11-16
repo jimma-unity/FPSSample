@@ -4,6 +4,8 @@ public class InputSystem
 {
     // TODO: these should be put in some global setting
     public static Vector2 s_JoystickLookSensitivity = new  (90.0f, 60.0f);
+    // Input System mouse delta is in pixels; 0.1 matches the old Input Manager "Mouse X/Y" axis scale
+    public static float s_MouseDeltaScale = 0.1f;
 
     static float maxMoveYaw;
     static float maxMoveMagnitude;
@@ -43,11 +45,14 @@ public class InputSystem
         float invertY = Game.configInvertY.IntValue > 0 ? -1.0f : 1.0f;
 
         Vector2 deltaAimPos = new Vector2(0, 0);
-        deltaAimPos += deltaTime * Game.configMouseSensitivity.FloatValue * _playerActions.AimMouse.ReadValue<Vector2>();
+        // Mouse delta is already movement since last frame, so it must not be scaled by deltaTime.
+        // deltaTime == 0 is used by ResetInput to ignore mouse movement for that call.
+        if (deltaTime > 0.0f)
+            deltaAimPos += s_MouseDeltaScale * _playerActions.AimMouse.ReadValue<Vector2>();
         deltaAimPos += deltaTime * s_JoystickLookSensitivity * _playerActions.AimStick.ReadValue<Vector2>();
         deltaAimPos.y *= invertY;
-        
-        command.lookYaw += deltaAimPos.x;
+
+        command.lookYaw += deltaAimPos.x * Game.configMouseSensitivity.FloatValue;
         command.lookYaw = command.lookYaw % 360;
         while (command.lookYaw < 0.0f) command.lookYaw += 360.0f;
 
