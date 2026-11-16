@@ -219,8 +219,8 @@ MonoBehaviour:
     max: Infinity
     enumValues: []
     descendantCount: 0
-  - name: _Steam
-    path: _Steam
+  - name: _Dust
+    path: _Dust
     tooltip: 
     space: -1
     spaceable: 0
@@ -235,40 +235,24 @@ MonoBehaviour:
     max: Infinity
     enumValues: []
     descendantCount: 0
-  - name: _WindDirection
-    path: _WindDirection
+  - name: _AmbientColor
+    path: _AmbientColor
     tooltip: 
     space: -1
     spaceable: 0
-    sheetType: m_Vector3f
-    realType: Vector3
+    sheetType: m_Vector4f
+    realType: Color
     defaultValue:
       m_Type:
-        m_SerializableType: UnityEngine.Vector3, UnityEngine.CoreModule, Version=0.0.0.0,
+        m_SerializableType: UnityEngine.Color, UnityEngine.CoreModule, Version=0.0.0.0,
           Culture=neutral, PublicKeyToken=null
-      m_SerializableObject: '{"x":0.0,"y":0.0,"z":0.0}'
+      m_SerializableObject: '{"r":32.0,"g":32.0,"b":32.0,"a":1.0}'
     min: -Infinity
     max: Infinity
     enumValues: []
     descendantCount: 0
   - name: _Heat
     path: _Heat
-    tooltip: 
-    space: -1
-    spaceable: 0
-    sheetType: m_Float
-    realType: Single
-    defaultValue:
-      m_Type:
-        m_SerializableType: System.Single, mscorlib, Version=4.0.0.0, Culture=neutral,
-          PublicKeyToken=b77a5c561934e089
-      m_SerializableObject: 1
-    min: -Infinity
-    max: Infinity
-    enumValues: []
-    descendantCount: 0
-  - name: _Dust
-    path: _Dust
     tooltip: 
     space: -1
     spaceable: 0
@@ -299,18 +283,34 @@ MonoBehaviour:
     max: Infinity
     enumValues: []
     descendantCount: 0
-  - name: _AmbientColor
-    path: _AmbientColor
+  - name: _WindDirection
+    path: _WindDirection
     tooltip: 
     space: -1
     spaceable: 0
-    sheetType: m_Vector4f
-    realType: Color
+    sheetType: m_Vector3f
+    realType: Vector3
     defaultValue:
       m_Type:
-        m_SerializableType: UnityEngine.Color, UnityEngine.CoreModule, Version=0.0.0.0,
+        m_SerializableType: UnityEngine.Vector3, UnityEngine.CoreModule, Version=0.0.0.0,
           Culture=neutral, PublicKeyToken=null
-      m_SerializableObject: '{"r":32.0,"g":32.0,"b":32.0,"a":1.0}'
+      m_SerializableObject: '{"x":0.0,"y":0.0,"z":0.0}'
+    min: -Infinity
+    max: Infinity
+    enumValues: []
+    descendantCount: 0
+  - name: _Steam
+    path: _Steam
+    tooltip: 
+    space: -1
+    spaceable: 0
+    sheetType: m_Float
+    realType: Single
+    defaultValue:
+      m_Type:
+        m_SerializableType: System.Single, mscorlib, Version=4.0.0.0, Culture=neutral,
+          PublicKeyToken=b77a5c561934e089
+      m_SerializableObject: 1
     min: -Infinity
     max: Infinity
     enumValues: []
@@ -1301,7 +1301,7 @@ MonoBehaviour:
   - {fileID: 8926484042661614626}
   m_ExposedName: _Dust
   m_Exposed: 1
-  m_Order: 3
+  m_Order: 0
   m_Category: Mixer
   m_Min:
     m_Type:
@@ -1382,7 +1382,7 @@ MonoBehaviour:
   - {fileID: 8926484042661614647}
   m_ExposedName: _AmbientColor
   m_Exposed: 1
-  m_Order: 5
+  m_Order: 1
   m_Category: Mixer
   m_Min:
     m_Type:
@@ -2333,9 +2333,7 @@ MonoBehaviour:
   m_Tooltip: 
   m_Nodes:
   - m_Id: 1
-    linkedSlots:
-    - outputSlot: {fileID: 8926484042661614849}
-      inputSlot: {fileID: 0}
+    linkedSlots: []
     position: {x: 1849.7777, y: 2000.3569}
     expandedSlots: []
     expanded: 0
@@ -2815,7 +2813,7 @@ MonoBehaviour:
   - {fileID: 8926484042661614984}
   m_ExposedName: _Turbulence
   m_Exposed: 1
-  m_Order: 4
+  m_Order: 3
   m_Category: Mixer
   m_Min:
     m_Type:
@@ -2905,7 +2903,7 @@ MonoBehaviour:
   - {fileID: 8926484042661614986}
   m_ExposedName: _WindDirection
   m_Exposed: 1
-  m_Order: 1
+  m_Order: 4
   m_Category: Mixer
   m_Min:
     m_Type:
@@ -4214,7 +4212,7 @@ MonoBehaviour:
   - {fileID: 8926484042661615036}
   m_ExposedName: _Steam
   m_Exposed: 1
-  m_Order: 0
+  m_Order: 5
   m_Category: Mixer
   m_Min:
     m_Type:
@@ -7652,6 +7650,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 081ffb0090424ba4cb05370a42ead6b9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  m_UIIgnoredErrors: []
+  m_Parent: {fileID: 0}
+  m_Children: []
+  m_UIPosition: {x: 0, y: 0}
+  m_UICollapsed: 1
+  m_UISuperCollapsed: 0
+  opaqueRenderQueue: 0
+  transparentRenderQueue: 1
 --- !u!114 &8926484042661615641
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -7664,6 +7670,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 081ffb0090424ba4cb05370a42ead6b9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  m_UIIgnoredErrors: []
+  m_Parent: {fileID: 0}
+  m_Children: []
+  m_UIPosition: {x: 0, y: 0}
+  m_UICollapsed: 1
+  m_UISuperCollapsed: 0
+  opaqueRenderQueue: 0
+  transparentRenderQueue: 1
 --- !u!114 &8926484042661615642
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -17943,14 +17957,6 @@ MonoBehaviour:
   m_Script: {fileID: 0}
   m_Name: 
   m_EditorClassIdentifier: Unity.RenderPipelines.HighDefinition.Editor:UnityEditor.VFX.HDRP:VFXHDRPSubOutput
-  m_UIIgnoredErrors: []
-  m_Parent: {fileID: 0}
-  m_Children: []
-  m_UIPosition: {x: 0, y: 0}
-  m_UICollapsed: 1
-  m_UISuperCollapsed: 0
-  opaqueRenderQueue: 0
-  transparentRenderQueue: 1
 --- !u!114 &8926484042661616278
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -17963,11 +17969,3 @@ MonoBehaviour:
   m_Script: {fileID: 0}
   m_Name: 
   m_EditorClassIdentifier: Unity.RenderPipelines.HighDefinition.Editor:UnityEditor.VFX.HDRP:VFXHDRPSubOutput
-  m_UIIgnoredErrors: []
-  m_Parent: {fileID: 0}
-  m_Children: []
-  m_UIPosition: {x: 0, y: 0}
-  m_UICollapsed: 1
-  m_UISuperCollapsed: 0
-  opaqueRenderQueue: 0
-  transparentRenderQueue: 1
