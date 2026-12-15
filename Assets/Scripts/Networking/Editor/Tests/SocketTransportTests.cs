@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
 
@@ -187,6 +190,48 @@ namespace TransportTests
                 client.transport.Disconnect(0);     // valid slot, nothing in it
                 client.transport.Disconnect(4);     // past the end of the table
             });
+        }
+
+        // A failed send must be reported and dropped, not throw (it used to NullReferenceException
+        // because BeginSend's error was ignored and the invalid writer was used anyway)
+        [Test]
+        public void SendData_BeforeConnectionCompletes_IsDroppedWithWarning()
+        {
+            Create(52107);
+            var client = Create();
+
+            var clientId = client.transport.Connect("127.0.0.1", 52107);
+            LogAssert.Expect(LogType.Warning, new Regex("dropping .*connection " + clientId));
+            Assert.DoesNotThrow(() => client.transport.SendData(clientId, k_Payload, k_Payload.Length));
+        }
+
+        [Test]
+        public void SendData_UnknownId_IsDroppedWithWarning()
+        {
+            var client = Create(maxConnections: 4);
+            foreach (var id in new[] { -1, 0, 4 })   // before the table, empty slot, past the end
+            {
+                LogAssert.Expect(LogType.Warning, new Regex("dropping .*connection " + id));
+                Assert.DoesNotThrow(() => client.transport.SendData(id, k_Payload, k_Payload.Length), "id " + id);
+            }
+        }
+
+        [Test]
+        public void SendData_PayloadTooLarge_IsDroppedWithWarning_AndConnectionStillWorks()
+        {
+            var server = Create(52108, echoData: true);
+            var client = Create();
+
+            var clientId = client.transport.Connect("127.0.0.1", 52108);
+            PumpUntil(() => client.HasEvent(TransportEvent.Type.Connect, clientId) && server.Count(TransportEvent.Type.Connect) == 1, "connect");
+
+            var tooLarge = new byte[4096];  // well past a single UDP packet
+            LogAssert.Expect(LogType.Warning, new Regex("dropping .*connection " + clientId));
+            Assert.DoesNotThrow(() => client.transport.SendData(clientId, tooLarge, tooLarge.Length));
+
+            // The failed send must not leave the connection unusable
+            client.transport.SendData(clientId, k_Payload, k_Payload.Length);
+            PumpUntil(() => client.HasEvent(TransportEvent.Type.Data, clientId), "echoed data after the failed send");
         }
 
         [Test]

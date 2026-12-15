@@ -2,6 +2,7 @@ using System;
 using Unity.Networking.Transport;
 using Unity.Collections;
 using EventType = Unity.Networking.Transport.NetworkEvent.Type;
+using StatusCode = Unity.Networking.Transport.Error.StatusCode;
 
 public class SocketTransport : INetworkTransport
 {
@@ -139,12 +140,37 @@ public class SocketTransport : INetworkTransport
         return -1;
     }
 
+    // A failed send is logged and dropped. The game's own protocol handles lost packets, so this is
+    // the same as the packet being lost on the wire.
     public void SendData(int connectionId, byte[] data, int sendSize)
     {
-        DataStreamWriter sendStream;
-        m_Socket.BeginSend(m_IdToConnection[connectionId], out sendStream, sendSize);
+        if (connectionId < 0 || connectionId >= m_IdToConnection.Length || !m_IdToConnection[connectionId].IsCreated)
+        {
+            GameDebug.LogWarning("SocketTransport: dropping send to unknown connection " + connectionId);
+            return;
+        }
+
+        var status = m_Socket.BeginSend(m_IdToConnection[connectionId], out var sendStream, sendSize);
+        if (status != 0)
+        {
+            GameDebug.LogWarning("SocketTransport: dropping " + sendSize + " byte send to connection " + connectionId +
+                ", BeginSend failed: " + (StatusCode)status);
+            return;
+        }
+
         sendStream.WriteBytes(new Span<byte>(data, 0, sendSize));
-        m_Socket.EndSend(sendStream);
+        if (sendStream.HasFailedWrites)
+        {
+            m_Socket.AbortSend(sendStream);
+            GameDebug.LogWarning("SocketTransport: dropping " + sendSize + " byte send to connection " + connectionId +
+                ", payload does not fit (capacity " + sendStream.Capacity + ")");
+            return;
+        }
+
+        status = m_Socket.EndSend(sendStream);
+        if (status < 0)
+            GameDebug.LogWarning("SocketTransport: dropping " + sendSize + " byte send to connection " + connectionId +
+                ", EndSend failed: " + (StatusCode)status);
     }
 
     public string GetConnectionDescription(int connectionId)
