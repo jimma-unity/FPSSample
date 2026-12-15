@@ -43,7 +43,6 @@ public partial class GameModeSystemServer : BaseComponentSystem
     public static ConfigVar modeName;
 
     public EntityQuery playersComponentGroup;
-    EntityQuery m_TeamBaseComponentGroup;
     EntityQuery m_SpawnPointComponentGroup;
     EntityQuery m_PlayersComponentGroup;
 
@@ -72,11 +71,13 @@ public partial class GameModeSystemServer : BaseComponentSystem
     public void Restart()
     {
         GameDebug.Log("Restarting gamdemode");
-        var bases = m_TeamBaseComponentGroup.ToComponentArray<TeamBase>();
+        // Team bases are plain scene objects, not entities: their BoxCollider is PhysX level geometry
+        // that blocks the enemy team, so they must stay GameObjects
         teamBases.Clear();
-        for (var i = 0; i < bases.Length; i++)
+        foreach (var teamBase in UnityEngine.Object.FindObjectsByType<TeamBase>(FindObjectsSortMode.None))
         {
-            teamBases.Add(bases[i]);
+            if (teamBase.isActiveAndEnabled)
+                teamBases.Add(teamBase);
         }
 
         for (int i = 0, c = teams.Count; i < c; ++i)
@@ -115,7 +116,6 @@ public partial class GameModeSystemServer : BaseComponentSystem
     {
         base.OnCreate();
         playersComponentGroup = GetEntityQuery(typeof(PlayerState));
-        m_TeamBaseComponentGroup = GetEntityQuery(typeof(TeamBase));
         m_SpawnPointComponentGroup = GetEntityQuery(typeof(SpawnPoint));
         m_PlayersComponentGroup = GetEntityQuery(typeof(PlayerState), typeof(PlayerCharacterControl));
     }
