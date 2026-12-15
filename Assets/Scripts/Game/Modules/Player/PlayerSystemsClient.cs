@@ -1,4 +1,5 @@
-﻿using Unity.Entities;
+﻿using Unity.Collections;
+using Unity.Entities;
 
 [DisableAutoCreation]
 public partial class ResolvePlayerReference : BaseComponentSystem
@@ -41,20 +42,27 @@ public partial class ResolvePlayerReference : BaseComponentSystem
 
 // TODO (mogensh) rename this. Or can we get rid of it as it not only sets controlled entity on localPlayer?
 [DisableAutoCreation]
-public partial class UpdateServerEntityComponent : BaseComponentSystem<LocalPlayer>    
+public partial class UpdateServerEntityComponent : BaseComponentSystem
 {
     public UpdateServerEntityComponent(GameWorld world) : base(world) {}
 
-    protected override void Update(Entity entity, LocalPlayer localPlayer)
+    protected override void OnUpdate()
     {
-        if (localPlayer.playerState == null)
-            return;
-        
-        var player = localPlayer.playerState;
-        
-        if (player.controlledEntity != localPlayer.controlledEntity)
+        foreach (var localPlayerC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>>()
+                     .WithNone<DespawningEntity>())
         {
-            localPlayer.controlledEntity = player.controlledEntity;
+            var localPlayer = localPlayerC.Value;
+
+            if (localPlayer.playerState == null)
+                continue;
+
+            var player = localPlayer.playerState;
+
+            if (player.controlledEntity != localPlayer.controlledEntity)
+            {
+                localPlayer.controlledEntity = player.controlledEntity;
+            }
         }
     }
 }

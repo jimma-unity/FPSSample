@@ -187,50 +187,51 @@ class ProjectilesSystemsClient
 
 
 [DisableAutoCreation]
-public partial class UpdateClientProjectilesPredicted : BaseComponentSystem<ClientProjectile>
+public partial class UpdateClientProjectilesPredicted : BaseComponentSystem
 {
-    private EntityCommandBuffer ecb;
-    
     public UpdateClientProjectilesPredicted(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new [] { ComponentType.ReadWrite<UpdateProjectileFlag>() };
     }
-    
+
     protected override void OnUpdate()
     {
-        ecb = new EntityCommandBuffer(Allocator.TempJob);
-        base.OnUpdate();
+        var ecb = new EntityCommandBuffer(Allocator.TempJob);
+
+        // SetVisible only toggles child objects (GameObjectEntity is on the projectile root), so no structural changes
+        foreach (var clientProjectileC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<ClientProjectile>>()
+                     .WithAll<UpdateProjectileFlag>()
+                     .WithNone<DespawningEntity>())
+        {
+            ProjectilesSystemsClient.Update(m_world, ecb, clientProjectileC.Value);
+        }
+
         ecb.Playback(EntityManager);
         ecb.Dispose();
-    }
-    
-    protected override void Update(Entity entity, ClientProjectile clientProjectile)
-    {
-        ProjectilesSystemsClient.Update(m_world, ecb, clientProjectile);
     }
 }
 
 [DisableAutoCreation]
-public partial class UpdateClientProjectilesNonPredicted : BaseComponentSystem<ClientProjectile>
+public partial class UpdateClientProjectilesNonPredicted : BaseComponentSystem
 {
-    private EntityCommandBuffer ecb;
-    
     public UpdateClientProjectilesNonPredicted(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new [] { ComponentType.Exclude<UpdateProjectileFlag>() };
-    }
-    
-    protected override void OnUpdate()
-    {
-        ecb = new EntityCommandBuffer(Allocator.TempJob);
-        base.OnUpdate();
-        ecb.Playback(EntityManager);
-        ecb.Dispose();
     }
 
-    protected override void Update(Entity entity, ClientProjectile clientProjectile)
+    protected override void OnUpdate()
     {
-        ProjectilesSystemsClient.Update(m_world, ecb, clientProjectile);
+        var ecb = new EntityCommandBuffer(Allocator.TempJob);
+
+        // SetVisible only toggles child objects (GameObjectEntity is on the projectile root), so no structural changes
+        foreach (var clientProjectileC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<ClientProjectile>>()
+                     .WithNone<UpdateProjectileFlag, DespawningEntity>())
+        {
+            ProjectilesSystemsClient.Update(m_world, ecb, clientProjectileC.Value);
+        }
+
+        ecb.Playback(EntityManager);
+        ecb.Dispose();
     }
 }
 

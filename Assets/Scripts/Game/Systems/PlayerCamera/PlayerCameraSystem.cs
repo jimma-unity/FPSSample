@@ -24,24 +24,15 @@ public partial class HandlePlayerCameraControlSpawn : InitializeComponentSystem<
 [DisableAutoCreation]
 public partial class UpdatePlayerCameras : BaseComponentSystem
 {
-    public EntityQuery Group;
-
     public UpdatePlayerCameras(GameWorld world) : base(world) { }
-
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(PlayerCamera), typeof(Camera));
-    }
 
     protected override void OnUpdate()
     {
-        var cameraArray = Group.ToComponentArray<Camera>();
-        var playerCameraArray = Group.ToComponentArray<PlayerCamera>();
-        for (var i = 0; i < cameraArray.Length; i++)
+        foreach (var (cameraC, playerCameraC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<Camera>, SystemAPI.ManagedAPI.UnityEngineComponent<PlayerCamera>>())
         {
-            var camera = cameraArray[i];
-            var playerCamera = playerCameraArray[i];
+            var camera = cameraC.Value;
+            var playerCamera = playerCameraC.Value;
             var settings = playerCamera.cameraSettings;
             var enabled = settings.isEnabled;
             var isActive = camera.gameObject.activeSelf;
@@ -72,7 +63,6 @@ public partial class UpdatePlayerCameras : BaseComponentSystem
             {
                 // Move char but still camera
             }
-
 
             if(debugCameraDetach.ChangeCheck())
             {

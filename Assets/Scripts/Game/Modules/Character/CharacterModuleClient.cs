@@ -8,54 +8,60 @@ using UnityEngine.Profiling;
          
 
 
-
 [DisableAutoCreation]
-public partial class CharacterLateUpdate : BaseComponentSystem<CharacterPresentationSetup>
+public partial class CharacterLateUpdate : BaseComponentSystem
 {
     public CharacterLateUpdate(GameWorld gameWorld) : base(gameWorld)
     {}
-    
-    protected override void Update(Entity entity, CharacterPresentationSetup charPresentation)
-    {
-        // Update visibility
-        if (EntityManager.HasComponent<CharacterEvents>(entity))
-        {
-            var footsteps = EntityManager.GetComponentObject<CharacterEvents>(entity);
-            footsteps.active = charPresentation.IsVisible;
-        }
-        
-        // Update nameplate
-        if (EntityManager.HasComponent<NamePlateOwner>(entity))
-        {
-            var namePlateOwner = EntityManager.GetComponentObject<NamePlateOwner>(entity);
-            var character = EntityManager.GetComponentObject<Character>(charPresentation.character);
-            var healthState = EntityManager.GetComponentData<HealthStateData>(charPresentation.character);
-            namePlateOwner.text = character.characterName;
-            namePlateOwner.team = character.teamId;
-            namePlateOwner.health = healthState.health;
-            namePlateOwner.visible = healthState.health > 0;
-        }
-        
-        if (EntityManager.HasComponent<CharacterEvents>(entity))
-        {
-            var footsteps = EntityManager.GetComponentObject<CharacterEvents>(entity);
-            footsteps.active = charPresentation.IsVisible;
-        }
 
-        
-#if UNITY_EDITOR    // TODO (mogensh) move this test code ... somewhere
-        if (charPresentation.weaponBoneDebug != null)
+    protected override void OnUpdate()
+    {
+        foreach (var (charPresentationC, entity) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            var animState = EntityManager.GetComponentData<CharacterInterpolatedData>(entity);
-            var lookDir = Quaternion.Euler(new Vector3(-animState.aimPitch , animState.aimYaw, 0)) * Vector3.down;
-            var weaponPos = charPresentation.weaponBoneDebug.position;
-            var weaponRot = charPresentation.weaponBoneDebug.rotation;
-            Debug.DrawLine(weaponPos, weaponPos + lookDir, Color.magenta);                
-            var aimDir = weaponRot * Quaternion.Euler(charPresentation.weaponOffsetDebug) * Vector3.down;
-            Debug.DrawLine(weaponPos, weaponPos + aimDir, Color.green);                
-        }
+            var charPresentation = charPresentationC.Value;
+
+            // Update visibility
+            if (EntityManager.HasComponent<CharacterEvents>(entity))
+            {
+                var footsteps = EntityManager.GetComponentObject<CharacterEvents>(entity);
+                footsteps.active = charPresentation.IsVisible;
+            }
+
+            // Update nameplate
+            if (EntityManager.HasComponent<NamePlateOwner>(entity))
+            {
+                var namePlateOwner = EntityManager.GetComponentObject<NamePlateOwner>(entity);
+                var character = EntityManager.GetComponentObject<Character>(charPresentation.character);
+                var healthState = SystemAPI.GetComponent<HealthStateData>(charPresentation.character);
+                namePlateOwner.text = character.characterName;
+                namePlateOwner.team = character.teamId;
+                namePlateOwner.health = healthState.health;
+                namePlateOwner.visible = healthState.health > 0;
+            }
+
+            if (EntityManager.HasComponent<CharacterEvents>(entity))
+            {
+                var footsteps = EntityManager.GetComponentObject<CharacterEvents>(entity);
+                footsteps.active = charPresentation.IsVisible;
+            }
+
+
+#if UNITY_EDITOR    // TODO (mogensh) move this test code ... somewhere
+            if (charPresentation.weaponBoneDebug != null)
+            {
+                var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(entity);
+                var lookDir = Quaternion.Euler(new Vector3(-animState.aimPitch , animState.aimYaw, 0)) * Vector3.down;
+                var weaponPos = charPresentation.weaponBoneDebug.position;
+                var weaponRot = charPresentation.weaponBoneDebug.rotation;
+                Debug.DrawLine(weaponPos, weaponPos + lookDir, Color.magenta);
+                var aimDir = weaponRot * Quaternion.Euler(charPresentation.weaponOffsetDebug) * Vector3.down;
+                Debug.DrawLine(weaponPos, weaponPos + aimDir, Color.green);
+            }
 #endif
-                    
+        }
     }
 }
 

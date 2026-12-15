@@ -83,25 +83,15 @@ public class CharacterEvents : MonoBehaviour
 [DisableAutoCreation]
 public partial class HandleCharacterEvents : SystemBase
 {
-	EntityQuery Group;
-
-	protected override void OnCreate()
-	{
-		base.OnCreate();
-		Group = GetEntityQuery(typeof(CharacterEvents), typeof(CharacterPresentationSetup));
-	}
-
 	protected override void OnUpdate()
 	{
-//		var entityArray = Group.ToEntityArray(Allocator.TempJob);
-		var eventArray = Group.ToComponentArray<CharacterEvents>();
-		var charPresentArray = Group.ToComponentArray<CharacterPresentationSetup>();
-		for (var i = 0; i < eventArray.Length; i++)
+		foreach (var (charEventsC, charPresentationC) in
+				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterEvents>, SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>())
 		{
-			var charEvents = eventArray[i];
-			var charPresentation = charPresentArray[i];
-			
-			var presentationState = EntityManager.GetComponentData<CharacterInterpolatedData>(charPresentation.character);  
+			var charEvents = charEventsC.Value;
+			var charPresentation = charPresentationC.Value;
+
+			var presentationState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);  
 			charEvents.GenerateStateChangeEvents(ref presentationState);
 			
 			//Fire sounds based on active events
@@ -153,5 +143,5 @@ public partial class HandleCharacterEvents : SystemBase
 				}
 			}
 		}
-	}		
+	}
 }

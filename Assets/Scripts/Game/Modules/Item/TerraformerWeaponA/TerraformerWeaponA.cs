@@ -51,19 +51,28 @@ public class TerraformerWeaponA : MonoBehaviour
 
 // System
 [DisableAutoCreation]
-public partial class UpdateTerraformerWeaponA : BaseComponentSystem<CharacterPresentationSetup,TerraformerWeaponA>
+public partial class UpdateTerraformerWeaponA : BaseComponentSystem
 {
     public UpdateTerraformerWeaponA(GameWorld world) : base(world)
     {
     }
-    
-    protected override void Update(Entity entity, CharacterPresentationSetup charPresentation, TerraformerWeaponA weapon)
-    {
-        if (!charPresentation.IsVisible)
-            return;
 
-        var charRepAll = EntityManager.GetComponentData<CharacterReplicatedData>(charPresentation.character);
-        Update(m_world.worldTime, weapon, ref charRepAll);
+    protected override void OnUpdate()
+    {
+        // Effect Request() calls only queue work for later systems, so no structural changes in the loop
+        foreach (var (charPresentationC, weaponC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>, SystemAPI.ManagedAPI.UnityEngineComponent<TerraformerWeaponA>>()
+                     .WithNone<DespawningEntity>())
+        {
+            var charPresentation = charPresentationC.Value;
+            var weapon = weaponC.Value;
+
+            if (!charPresentation.IsVisible)
+                continue;
+
+            var charRepAll = SystemAPI.GetComponent<CharacterReplicatedData>(charPresentation.character);
+            Update(m_world.worldTime, weapon, ref charRepAll);
+        }
     }
 
 

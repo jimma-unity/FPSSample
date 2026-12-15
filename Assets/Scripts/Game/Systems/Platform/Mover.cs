@@ -1,4 +1,5 @@
-﻿using Unity.Entities;
+﻿using Unity.Collections;
+using Unity.Entities;
 using UnityEngine;
 
 [ExecuteAlways]
@@ -36,52 +37,59 @@ public class Mover : MonoBehaviour
 
 
 [DisableAutoCreation]
-public partial class MoverUpdate : BaseComponentSystem<Mover>       
+public partial class MoverUpdate : BaseComponentSystem
 {
 	public MoverUpdate(GameWorld world) : base(world) {}
 
-	protected override void Update(Entity entity, Mover mover)
+	protected override void OnUpdate()
 	{
-		// TODO (mogensh) Platforms disabled until we get stable interplation delay that can be used when predicting on platform
-		return;
-		
-		var time = m_world.worldTime; 
-		if (mover.target == null)
-			return;
-		
-		var moveDistance = mover.relativeEndPoint.magnitude;
-		var moveDir = mover.relativeEndPoint.normalized;
-		var baseMoveDuration = moveDistance / mover.moveSpeed;
-		var totalDuration = mover.waitDuration*2 + baseMoveDuration*2;
-
-		
-		var totalTickDuration = Mathf.FloorToInt(totalDuration / time.tickInterval);
-		var tickTime = time.tick % totalTickDuration;
-
-		var totalTime = tickTime * time.tickInterval + time.tickDuration;
-
-		var moveForwardStart = mover.waitDuration;
-		var moveForwardEnd = moveForwardStart + baseMoveDuration;
-		var moveBackwardsStart = moveForwardStart + baseMoveDuration + mover.waitDuration;
-
-		var moveDuration = 0.0f;
-		if (totalTime > moveForwardStart)
+		foreach (var moverC in
+		         SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<Mover>>()
+		             .WithNone<DespawningEntity>())
 		{
-			if (totalTime < moveForwardEnd)
+			var mover = moverC.Value;
+
+			// TODO (mogensh) Platforms disabled until we get stable interplation delay that can be used when predicting on platform
+			continue;
+
+			var time = m_world.worldTime;
+			if (mover.target == null)
+				continue;
+
+			var moveDistance = mover.relativeEndPoint.magnitude;
+			var moveDir = mover.relativeEndPoint.normalized;
+			var baseMoveDuration = moveDistance / mover.moveSpeed;
+			var totalDuration = mover.waitDuration*2 + baseMoveDuration*2;
+
+
+			var totalTickDuration = Mathf.FloorToInt(totalDuration / time.tickInterval);
+			var tickTime = time.tick % totalTickDuration;
+
+			var totalTime = tickTime * time.tickInterval + time.tickDuration;
+
+			var moveForwardStart = mover.waitDuration;
+			var moveForwardEnd = moveForwardStart + baseMoveDuration;
+			var moveBackwardsStart = moveForwardStart + baseMoveDuration + mover.waitDuration;
+
+			var moveDuration = 0.0f;
+			if (totalTime > moveForwardStart)
 			{
-				moveDuration = totalTime - moveForwardStart;
+				if (totalTime < moveForwardEnd)
+				{
+					moveDuration = totalTime - moveForwardStart;
+				}
+				else if (totalTime <= moveBackwardsStart)
+				{
+					moveDuration = baseMoveDuration;
+				}
+				else
+				{
+					moveDuration = baseMoveDuration - (totalTime - moveBackwardsStart);
+				}
 			}
-			else if (totalTime <= moveBackwardsStart)
-			{
-				moveDuration = baseMoveDuration;
-			}
-			else
-			{
-				moveDuration = baseMoveDuration - (totalTime - moveBackwardsStart);
-			}
+
+			mover.target.transform.position = mover.transform.position + moveDuration*mover.moveSpeed*moveDir;
 		}
-	
-		mover.target.transform.position = mover.transform.position + moveDuration*mover.moveSpeed*moveDir;
 	}
 
 }

@@ -57,23 +57,14 @@ public class CharacterMoveQuery : MonoBehaviour
 [DisableAutoCreation]
 partial class HandleMovementQueries : BaseComponentSystem
 {
-    EntityQuery Group;
-	
     public HandleMovementQueries(GameWorld world) : base(world) {}
-	
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(CharacterMoveQuery));
-    }
 
     protected override void OnUpdate()
     {
-        var queryArray = Group.ToComponentArray<CharacterMoveQuery>();
-
-        for (var i = 0; i < queryArray.Length; i++)
+        foreach (var queryC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterMoveQuery>>())
         {
-            var query = queryArray[i];
+            var query = queryC.Value;
 
             var charController = query.charController;
 
@@ -97,7 +88,7 @@ partial class HandleMovementQueries : BaseComponentSystem
                 charController.enabled = true;
             }
 
-            var deltaPos = query.moveQueryEnd - currentControllerPos; 
+            var deltaPos = query.moveQueryEnd - currentControllerPos;
             charController.Move(deltaPos);
             query.moveQueryResult = charController.transform.position;
             query.isGrounded = charController.isGrounded;

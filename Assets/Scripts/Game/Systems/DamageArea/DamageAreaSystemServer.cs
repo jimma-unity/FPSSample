@@ -7,25 +7,16 @@ using Unity.Entities;
 [DisableAutoCreation]
 public partial class DamageAreaSystemServer : SystemBase
 {
-    EntityQuery Group;
-
     public DamageAreaSystemServer(GameWorld gameWorld)
     {
         m_GameWorld = gameWorld;
     }
 
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(DamageArea));
-    }
-    
     protected override void OnUpdate()
     {
-        var damageAreaArray = Group.ToComponentArray<DamageArea>();
-        for (int idx = 0; idx < damageAreaArray.Length; ++idx)
+        foreach (var areaC in SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<DamageArea>>())
         {
-            var area = damageAreaArray[idx];
+            var area = areaC.Value;
             var damageAmount = area.damagePerHit;
             var ticksBetweenDamage = Mathf.FloorToInt(1.0f / (area.hitsPerSecond * m_GameWorld.worldTime.tickInterval));
             if (area.instantKill)
@@ -41,13 +32,13 @@ public partial class DamageAreaSystemServer : SystemBase
                     continue;
                 }
 
-                var healthState = EntityManager.GetComponentData<HealthStateData>(charactersInside[i].hitCollisionOwner);
+                var healthState = SystemAPI.GetComponent<HealthStateData>(charactersInside[i].hitCollisionOwner);
                 if (healthState.health <= 0)
                     continue;
                 
                 if (m_GameWorld.worldTime.tick > charactersInside[i].nextDamageTick)
                 {
-                    var damageEventBuffer = EntityManager.GetBuffer<DamageEvent>(charactersInside[i].hitCollisionOwner);
+                    var damageEventBuffer = SystemAPI.GetBuffer<DamageEvent>(charactersInside[i].hitCollisionOwner);
                     DamageEvent.AddEvent(damageEventBuffer, Entity.Null, damageAmount, Vector3.zero, 0);
 
                     var info = charactersInside[i];

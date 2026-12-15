@@ -11,42 +11,29 @@ public class PlayerCharacterControl : MonoBehaviour
 [DisableAutoCreation]
 public partial class PlayerCharacterControlSystem : SystemBase
 {
-    EntityQuery Group;
-
     public PlayerCharacterControlSystem(GameWorld gameWorld)
     {}
 
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(PlayerCharacterControl), typeof(PlayerState));
-    }
-
     protected override void OnUpdate()
     {
-        var playerCharControlArray = Group.ToComponentArray<PlayerCharacterControl>();
-        var playerStateArray = Group.ToComponentArray<PlayerState>();
-        
-        for(var i=0;i< playerCharControlArray.Length;i++)
+        foreach (var playerC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<PlayerState>>()
+                     .WithAll<PlayerCharacterControl>())
         {
-            var player = playerStateArray[i];
+            var player = playerC.Value;
             var controlledEntity = player.controlledEntity;
 
             if (controlledEntity == Entity.Null || !EntityManager.HasComponent<Character>(controlledEntity))
                 continue;
-            
+
             var character = EntityManager.GetComponentObject<Character>(controlledEntity);
-            
+
             // Update character team
             character.teamId = player.teamIndex;
-            
+
             // Update hit collision
-            if (EntityManager.HasComponent<HitCollisionOwnerData>(controlledEntity))
-            {
-                var hitCollisionOwner = EntityManager.GetComponentData<HitCollisionOwnerData>(controlledEntity);
-                hitCollisionOwner.colliderFlags = 1U << character.teamId;
-                EntityManager.SetComponentData(controlledEntity,hitCollisionOwner);
-            }
+            if (SystemAPI.HasComponent<HitCollisionOwnerData>(controlledEntity))
+                SystemAPI.GetComponentRW<HitCollisionOwnerData>(controlledEntity).ValueRW.colliderFlags = 1U << character.teamId;
 
             character.characterName = player.playerName;
         }

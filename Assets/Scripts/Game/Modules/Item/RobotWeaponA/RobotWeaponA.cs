@@ -42,19 +42,27 @@ public class RobotWeaponA : MonoBehaviour
 
 // System
 [DisableAutoCreation]
-public partial class System_RobotWeaponA : BaseComponentSystem<RobotWeaponA,CharacterPresentationSetup>
+public partial class System_RobotWeaponA : BaseComponentSystem
 {
     public System_RobotWeaponA(GameWorld world) : base(world)
     {
     }
-    
-    protected override void Update(Entity entity, RobotWeaponA weapon, CharacterPresentationSetup charPresentation)
-    {
-        if (!charPresentation.IsVisible)
-            return;
 
-        var charRepAll = EntityManager.GetComponentData<CharacterReplicatedData>(charPresentation.character);
-        Update(m_world.worldTime, weapon, ref charRepAll, m_world.frameDuration);
+    protected override void OnUpdate()
+    {
+        foreach (var (weaponC, charPresentationC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<RobotWeaponA>, SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+                     .WithNone<DespawningEntity>())
+        {
+            var weapon = weaponC.Value;
+            var charPresentation = charPresentationC.Value;
+
+            if (!charPresentation.IsVisible)
+                continue;
+
+            var charRepAll = SystemAPI.GetComponent<CharacterReplicatedData>(charPresentation.character);
+            Update(m_world.worldTime, weapon, ref charRepAll, m_world.frameDuration);
+        }
     }
 
 

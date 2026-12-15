@@ -152,25 +152,33 @@ public partial class HandleHitCollisionDespawning : DeinitializeComponentGroupSy
 }
 
 [DisableAutoCreation]
-public partial class StoreColliderStates : BaseComponentSystem<HitCollisionHistory>
+public partial class StoreColliderStates : BaseComponentSystem
 {
     public StoreColliderStates(GameWorld world) : base(world) {}
 
-    protected override void Update(Entity entity, HitCollisionHistory hitColliderHist)
+    protected override void OnUpdate()
     {
         var sampleTick = m_world.worldTime.tick;
-        
-        HitCollisionData.StoreBones(EntityManager, entity, hitColliderHist.collisiderParents, sampleTick);
-        
-        if (HitCollisionModule.ShowDebug.IntValue == 1)
+
+        foreach (var (hitColliderHistC, entity) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<HitCollisionHistory>>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            var primColor = Color.magenta;
-            var boundsColor = Color.green;
-            for (int i = 0; i < 20; i++)
+            var hitColliderHist = hitColliderHistC.Value;
+
+            HitCollisionData.StoreBones(EntityManager, entity, hitColliderHist.collisiderParents, sampleTick);
+
+            if (HitCollisionModule.ShowDebug.IntValue == 1)
             {
-                HitCollisionData.DebugDrawTick(EntityManager, entity, sampleTick - i, primColor, boundsColor);
-                primColor.a -= 0.01f;    
-                boundsColor.a -= 0.01f;
+                var primColor = Color.magenta;
+                var boundsColor = Color.green;
+                for (int j = 0; j < 20; j++)
+                {
+                    HitCollisionData.DebugDrawTick(EntityManager, entity, sampleTick - j, primColor, boundsColor);
+                    primColor.a -= 0.01f;
+                    boundsColor.a -= 0.01f;
+                }
             }
         }
     }

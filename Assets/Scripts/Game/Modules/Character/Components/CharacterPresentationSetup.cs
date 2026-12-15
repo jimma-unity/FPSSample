@@ -33,51 +33,62 @@ public class CharacterPresentationSetup : MonoBehaviour
 }
 
 [DisableAutoCreation]
-public partial class UpdatePresentationRootTransform : BaseComponentSystem<CharacterPresentationSetup>
+public partial class UpdatePresentationRootTransform : BaseComponentSystem
 {
-    private EntityQuery Group;
-    
     public UpdatePresentationRootTransform(GameWorld world) : base(world) {}
 
-    protected override void Update(Entity entity, CharacterPresentationSetup charPresentation)
+    protected override void OnUpdate()
     {
-        if (!charPresentation.updateTransform)
-            return;
+        foreach (var charPresentationC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+                     .WithNone<DespawningEntity>())
+        {
+            var charPresentation = charPresentationC.Value;
 
-        if (charPresentation.attachToPresentation != Entity.Null)
-            return;
+            if (!charPresentation.updateTransform)
+                continue;
 
-        var animState = EntityManager.GetComponentData<CharacterInterpolatedData>(charPresentation.character);
-        charPresentation.transform.position = animState.position;
-        charPresentation.transform.rotation = Quaternion.Euler(0f, animState.rotation, 0f);
+            if (charPresentation.attachToPresentation != Entity.Null)
+                continue;
+
+            var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);
+            charPresentation.transform.position = animState.position;
+            charPresentation.transform.rotation = Quaternion.Euler(0f, animState.rotation, 0f);
+        }
     }
 }
 
 [DisableAutoCreation]
-public partial class UpdatePresentationAttachmentTransform : BaseComponentSystem<CharacterPresentationSetup>
+public partial class UpdatePresentationAttachmentTransform : BaseComponentSystem
 {
     public UpdatePresentationAttachmentTransform(GameWorld world) : base(world) {}
 
-    protected override void Update(Entity entity, CharacterPresentationSetup charPresentation)
+    protected override void OnUpdate()
     {
-        if (!charPresentation.updateTransform)
-            return;
-            
-        if (charPresentation.attachToPresentation == Entity.Null)
-            return;
-
-
-        if (!EntityManager.Exists(charPresentation.attachToPresentation))
+        foreach (var charPresentationC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+                     .WithNone<DespawningEntity>())
         {
-            GameDebug.LogWarning("Huhb ?");
-            return;
+            var charPresentation = charPresentationC.Value;
+
+            if (!charPresentation.updateTransform)
+                continue;
+
+            if (charPresentation.attachToPresentation == Entity.Null)
+                continue;
+
+
+            if (!EntityManager.Exists(charPresentation.attachToPresentation))
+            {
+                GameDebug.LogWarning("Huhb ?");
+                continue;
+            }
+
+            var refPresentation =
+                EntityManager.GetComponentObject<CharacterPresentationSetup>(charPresentation.attachToPresentation);
+
+            charPresentation.transform.position = refPresentation.itemAttachBone.position;
+            charPresentation.transform.rotation = refPresentation.itemAttachBone.rotation;
         }
-        
-        var refPresentation =
-            EntityManager.GetComponentObject<CharacterPresentationSetup>(charPresentation.attachToPresentation);
-
-        charPresentation.transform.position = refPresentation.itemAttachBone.position;
-        charPresentation.transform.rotation = refPresentation.itemAttachBone.rotation;
-
     }
 }

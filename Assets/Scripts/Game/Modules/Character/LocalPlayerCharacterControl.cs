@@ -36,20 +36,11 @@ public class LocalPlayerCharacterControl : MonoBehaviour
 
 [DisableAutoCreation]
 public partial class UpdateCharacter1PSpawn : BaseComponentSystem  
-{   
-    EntityQuery Group;
-    
+{
     public UpdateCharacter1PSpawn(GameWorld world, BundledResourceManager resourceManager) : base(world)
     {
         m_ResourceManager = resourceManager;
     }
-
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(LocalPlayer), typeof(LocalPlayerCharacterControl));
-    }
-
 
     private List<LocalPlayerCharacterControl> charControlBuffer = new List<LocalPlayerCharacterControl>(2);
     private List<Entity> entityBuffer = new List<Entity>(2);
@@ -57,13 +48,12 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
     {
         charControlBuffer.Clear();
         entityBuffer.Clear();
-        var charControlArray = Group.ToComponentArray<LocalPlayerCharacterControl>();
-        var localPlayerArray = Group.ToComponentArray<LocalPlayer>();
-        for (var i = 0; i < charControlArray.Length; i++)
+        foreach (var (localPlayerC, characterControlC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>, SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayerCharacterControl>>())
         {
-            var localPlayer = localPlayerArray[i];
-            var characterControl = charControlArray[i];
-            
+            var localPlayer = localPlayerC.Value;
+            var characterControl = characterControlC.Value;
+
             var controlledChar3PEntity = EntityManager.Exists(localPlayer.controlledEntity) && EntityManager.HasComponent<Character>(localPlayer.controlledEntity)
                 ? localPlayer.controlledEntity
                 : Entity.Null;
@@ -139,138 +129,144 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
 }
 
 
-
-
 [DisableAutoCreation]
-public partial class UpdateCharacterCamera : BaseComponentSystem<LocalPlayer,LocalPlayerCharacterControl,PlayerCameraSettings>
+public partial class UpdateCharacterCamera : BaseComponentSystem
 {
     private const float k_default3PDisst = 2.5f;
-    private float camDist3P = k_default3PDisst; 
-    
+    private float camDist3P = k_default3PDisst;
+
     public UpdateCharacterCamera(GameWorld world) : base(world) {}
 
-    public void ToggleFOrceThirdPerson()   
+    public void ToggleFOrceThirdPerson()
     {
         forceThirdPerson = !forceThirdPerson;
     }
 
-    protected override void Update(Entity entity, LocalPlayer localPlayer, LocalPlayerCharacterControl characterControl, PlayerCameraSettings cameraSettings)
+    protected override void OnUpdate()
     {
-    
-        
-        if (localPlayer.controlledEntity == Entity.Null || !EntityManager.HasComponent<Character>(localPlayer.controlledEntity))
+        // SetVisible toggles child geometry only (GameObjectEntity is on the presentation root), so no structural changes
+        foreach (var (localPlayerC, characterControlC, cameraSettingsC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>, SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayerCharacterControl>, SystemAPI.ManagedAPI.UnityEngineComponent<PlayerCameraSettings>>()
+                     .WithNone<DespawningEntity>())
         {
-            controlledEntity = Entity.Null;
-            return;
-        }
-            
-        if (characterControl.firstPerson.char1P == Entity.Null)
-        {
-            controlledEntity = Entity.Null;
-            return;
-        }
+            var localPlayer = localPlayerC.Value;
+            var characterControl = characterControlC.Value;
+            var cameraSettings = cameraSettingsC.Value;
 
-        GameDebug.Assert(EntityManager.HasComponent<CharacterInterpolatedData>(localPlayer.controlledEntity),"Controlled entity has no animstate");
-
-        var character = EntityManager.GetComponentObject<Character>(localPlayer.controlledEntity);
-        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(localPlayer.controlledEntity);
-        
-        var animState = EntityManager.GetComponentData<CharacterInterpolatedData>(localPlayer.controlledEntity);
-        var character1P = EntityManager.GetComponentObject<Character1P>(characterControl.firstPerson.char1P);
-
-        // Check if this is first time update is called with this controlled entity
-        var characterChanged = localPlayer.controlledEntity != controlledEntity;
-        if (characterChanged)
-        {
-            controlledEntity = localPlayer.controlledEntity;
-            
-        }            
-
-        // Update character visibility
-        var camProfile = forceThirdPerson ? CameraProfile.ThirdPerson : charPredictedState.cameraProfile; 
-        var thirdPerson = camProfile != CameraProfile.FirstPerson;
-        foreach (var charPress in character.presentations)
-        {
-            charPress.SetVisible(thirdPerson);
-        }
-        foreach (var charPress in characterControl.firstPerson.presentations)
-        {
-            charPress.SetVisible(!thirdPerson);
-        }
-      
-        // Update camera settings
-        var userCommand = EntityManager.GetComponentData<UserCommandComponentData>(localPlayer.controlledEntity);
-        var lookRotation = userCommand.command.lookRotation;
-        
-        cameraSettings.isEnabled = true;
-
-        // Update FOV
-        if(characterChanged)
-            cameraSettings.fieldOfView = Game.configFov.FloatValue;
-        var settings = character.heroTypeData.sprintCameraSettings;
-        var targetFOV = animState.sprinting == 1 ? settings.FOVFactor* Game.configFov.FloatValue : Game.configFov.FloatValue;
-        var speed = targetFOV > cameraSettings.fieldOfView ? settings.FOVInceraetSpeed : settings.FOVDecreaseSpeed;
-        cameraSettings.fieldOfView = Mathf.MoveTowards(cameraSettings.fieldOfView, targetFOV, speed);
-        
-        switch (camProfile)
-        {
-            case CameraProfile.FirstPerson:
+            if (localPlayer.controlledEntity == Entity.Null || !EntityManager.HasComponent<Character>(localPlayer.controlledEntity))
             {
-                var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
-                
-                // Set camera position and adjust 1P char. As 1P char is scaled down we need to "up-scale" camera
-                // animation to world space. We dont want to upscale cam transform relative to 1PChar so we adjust
-                // position accordingly
-                var camLocalOffset = character1P.cameraTransform.position - character1P.transform.position;
-                var cameraRotationOffset = Quaternion.Inverse(character1P.transform.rotation)*character1P.cameraTransform.rotation;
-                var camWorldOffset = camLocalOffset/character1P.transform.localScale.x;  
-                var camWorldPos = eyePos + camWorldOffset;
-                var charWorldPos = camWorldPos - camLocalOffset;
-
-                cameraSettings.position = camWorldPos;
-                cameraSettings.rotation = userCommand.command.lookRotation * cameraRotationOffset;
-
-                var char1PPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(characterControl.firstPerson.char1P);
-                char1PPresentation.transform.position = charWorldPos;
-                char1PPresentation.transform.rotation = userCommand.command.lookRotation;
-
-                break;
+                controlledEntity = Entity.Null;
+                continue;
             }
 
-            case CameraProfile.Shoulder:
-            case CameraProfile.ThirdPerson:
+            if (characterControl.firstPerson.char1P == Entity.Null)
             {
+                controlledEntity = Entity.Null;
+                continue;
+            }
+
+            GameDebug.Assert(EntityManager.HasComponent<CharacterInterpolatedData>(localPlayer.controlledEntity),"Controlled entity has no animstate");
+
+            var character = EntityManager.GetComponentObject<Character>(localPlayer.controlledEntity);
+            var charPredictedState = SystemAPI.GetComponent<CharacterPredictedData>(localPlayer.controlledEntity);
+
+            var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(localPlayer.controlledEntity);
+            var character1P = EntityManager.GetComponentObject<Character1P>(characterControl.firstPerson.char1P);
+
+            // Check if this is first time update is called with this controlled entity
+            var characterChanged = localPlayer.controlledEntity != controlledEntity;
+            if (characterChanged)
+            {
+                controlledEntity = localPlayer.controlledEntity;
+
+            }
+
+            // Update character visibility
+            var camProfile = forceThirdPerson ? CameraProfile.ThirdPerson : charPredictedState.cameraProfile;
+            var thirdPerson = camProfile != CameraProfile.FirstPerson;
+            foreach (var charPress in character.presentations)
+            {
+                charPress.SetVisible(thirdPerson);
+            }
+            foreach (var charPress in characterControl.firstPerson.presentations)
+            {
+                charPress.SetVisible(!thirdPerson);
+            }
+
+            // Update camera settings
+            var userCommand = SystemAPI.GetComponent<UserCommandComponentData>(localPlayer.controlledEntity);
+            var lookRotation = userCommand.command.lookRotation;
+
+            cameraSettings.isEnabled = true;
+
+            // Update FOV
+            if(characterChanged)
+                cameraSettings.fieldOfView = Game.configFov.FloatValue;
+            var settings = character.heroTypeData.sprintCameraSettings;
+            var targetFOV = animState.sprinting == 1 ? settings.FOVFactor* Game.configFov.FloatValue : Game.configFov.FloatValue;
+            var speed = targetFOV > cameraSettings.fieldOfView ? settings.FOVInceraetSpeed : settings.FOVDecreaseSpeed;
+            cameraSettings.fieldOfView = Mathf.MoveTowards(cameraSettings.fieldOfView, targetFOV, speed);
+
+            switch (camProfile)
+            {
+                case CameraProfile.FirstPerson:
+                {
+                    var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
+
+                    // Set camera position and adjust 1P char. As 1P char is scaled down we need to "up-scale" camera
+                    // animation to world space. We dont want to upscale cam transform relative to 1PChar so we adjust
+                    // position accordingly
+                    var camLocalOffset = character1P.cameraTransform.position - character1P.transform.position;
+                    var cameraRotationOffset = Quaternion.Inverse(character1P.transform.rotation)*character1P.cameraTransform.rotation;
+                    var camWorldOffset = camLocalOffset/character1P.transform.localScale.x;
+                    var camWorldPos = eyePos + camWorldOffset;
+                    var charWorldPos = camWorldPos - camLocalOffset;
+
+                    cameraSettings.position = camWorldPos;
+                    cameraSettings.rotation = userCommand.command.lookRotation * cameraRotationOffset;
+
+                    var char1PPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(characterControl.firstPerson.char1P);
+                    char1PPresentation.transform.position = charWorldPos;
+                    char1PPresentation.transform.rotation = userCommand.command.lookRotation;
+
+                    break;
+                }
+
+                case CameraProfile.Shoulder:
+                case CameraProfile.ThirdPerson:
+                {
 #if UNITY_EDITOR
-                if (Mouse.current == null) return;
-                var scrollY = Mouse.current.scroll.ReadValue().y;
-                if (scrollY > 0)
-                {
-                    camDist3P -= 0.2f;
-                }
-                if (scrollY < 0)
-                {
-                    camDist3P += 0.2f;
-                }
-#endif                    
-                
-                
-                var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
-                cameraSettings.position = eyePos; 
-                cameraSettings.rotation = lookRotation;
+                    if (Mouse.current == null) continue;
+                    var scrollY = Mouse.current.scroll.ReadValue().y;
+                    if (scrollY > 0)
+                    {
+                        camDist3P -= 0.2f;
+                    }
+                    if (scrollY < 0)
+                    {
+                        camDist3P += 0.2f;
+                    }
+#endif
 
-                // Simpe offset of camera for better 3rd person view. This is only for animation debug atm
-                var viewDir = cameraSettings.rotation * Vector3.forward;
-                cameraSettings.position += -camDist3P * viewDir;
-                cameraSettings.position += lookRotation*Vector3.right*0.5f + lookRotation*Vector3.up*0.5f;
-                break;
+
+                    var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
+                    cameraSettings.position = eyePos;
+                    cameraSettings.rotation = lookRotation;
+
+                    // Simpe offset of camera for better 3rd person view. This is only for animation debug atm
+                    var viewDir = cameraSettings.rotation * Vector3.forward;
+                    cameraSettings.position += -camDist3P * viewDir;
+                    cameraSettings.position += lookRotation*Vector3.right*0.5f + lookRotation*Vector3.up*0.5f;
+                    break;
+                }
             }
-        }
-        
-        
-        // TODO (mogensh) find better place to put this. 
-        if (LocalPlayerCharacterControl.ShowHistory.IntValue > 0)
-        {
-            character.ShowHistory(m_world.worldTime.tick);
+
+
+            // TODO (mogensh) find better place to put this.
+            if (LocalPlayerCharacterControl.ShowHistory.IntValue > 0)
+            {
+                character.ShowHistory(m_world.worldTime.tick);
+            }
         }
     }
 

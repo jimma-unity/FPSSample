@@ -334,25 +334,18 @@ public partial class GroundTest : BaseComponentSystem
 [DisableAutoCreation]
 public partial class ApplyPresentationState : BaseComponentSystem    
 {
-    EntityQuery CharGroup;
-
     public ApplyPresentationState(GameWorld world) : base(world)
     {}
-
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        CharGroup = GetEntityQuery(typeof(AnimStateController), typeof(CharacterPresentationSetup), ComponentType.Exclude<DespawningEntity>() );   
-    }
 
     protected override void OnUpdate()
     {
         var deltaTime = m_world.frameDuration;
-        var animStateCtrlArray = CharGroup.ToComponentArray<AnimStateController>();
-
-        for (var i = 0; i < animStateCtrlArray.Length; i++)
+        foreach (var animStateCtrlC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<AnimStateController>>()
+                     .WithAll<CharacterPresentationSetup>()
+                     .WithNone<DespawningEntity>())
         {
-            var animStateCtrl = animStateCtrlArray[i];
+            var animStateCtrl = animStateCtrlC.Value;
             animStateCtrl.ApplyPresentationState(m_world.worldTime, deltaTime);
         }
     }

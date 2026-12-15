@@ -1,49 +1,34 @@
-﻿using Unity.Entities;
+﻿using Unity.Collections;
+using Unity.Entities;
 using UnityEngine;
 
-public class SpectatorCamControl : MonoBehaviour 
+public class SpectatorCamControl : MonoBehaviour
 {
 }
 
 [DisableAutoCreation]
 public partial class UpdateSpectatorCamControl : BaseComponentSystem
 {
-    struct GroupType
-    {
-        public LocalPlayer[] localPlayers;
-        public PlayerCameraSettings[] cameraSettings;
-        public SpectatorCamControl[] spectatorCamCtrls;
-    }
-
-
-    EntityQuery Group;
-    
     public UpdateSpectatorCamControl(GameWorld world) : base(world)
     {}
 
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(LocalPlayer), typeof(PlayerCameraSettings), typeof(SpectatorCamControl));
-    }
-
     protected override void OnUpdate()
     {
-        var localPlayerArray = Group.ToComponentArray<LocalPlayer>();
-        var cameraSettingsArray = Group.ToComponentArray<PlayerCameraSettings>();
-        
-        for (var i = 0; i < localPlayerArray.Length; i++)
+        foreach (var (localPlayerC, cameraSettingsC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>, SystemAPI.ManagedAPI.UnityEngineComponent<PlayerCameraSettings>>()
+                     .WithAll<SpectatorCamControl>())
         {
-            var controlledEntity = localPlayerArray[i].controlledEntity;
-            
+            var localPlayer = localPlayerC.Value;
+            var controlledEntity = localPlayer.controlledEntity;
+
             if (controlledEntity == Entity.Null || !EntityManager.HasComponent<SpectatorCamData>(controlledEntity))
                 continue;
 
-            var spectatorCam = EntityManager.GetComponentData<SpectatorCamData>(controlledEntity);
-            var cameraSettings = cameraSettingsArray[i];
+            var spectatorCam = SystemAPI.GetComponent<SpectatorCamData>(controlledEntity);
+            var cameraSettings = cameraSettingsC.Value;
             cameraSettings.isEnabled = true;
             cameraSettings.position = spectatorCam.position;
             cameraSettings.rotation = spectatorCam.rotation;
-        }            
+        }
     }
 }

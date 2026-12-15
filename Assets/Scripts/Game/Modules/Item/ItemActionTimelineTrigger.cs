@@ -33,19 +33,28 @@ public class ItemActionTimelineTrigger : MonoBehaviour
 
 // System
 [DisableAutoCreation]
-public partial class UpdateItemActionTimelineTrigger : BaseComponentSystem<CharacterPresentationSetup, ItemActionTimelineTrigger>
+public partial class UpdateItemActionTimelineTrigger : BaseComponentSystem
 {
     public UpdateItemActionTimelineTrigger(GameWorld world) : base(world) {}
-    
-    protected override void Update(Entity entity, CharacterPresentationSetup charPresentation, ItemActionTimelineTrigger behavior)
+
+    protected override void OnUpdate()
     {
-        if (!charPresentation.IsVisible)
-            return;
-            
-        var animState = EntityManager.GetComponentData<CharacterInterpolatedData>(charPresentation.character);
-        Update(behavior, animState);
+        foreach (var (charPresentationC, behaviorC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>, SystemAPI.ManagedAPI.UnityEngineComponent<ItemActionTimelineTrigger>>()
+                     .WithNone<DespawningEntity>())
+        {
+            var charPresentation = charPresentationC.Value;
+            var behavior = behaviorC.Value;
+
+            if (!charPresentation.IsVisible)
+                continue;
+
+            var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);
+            Update(behavior, animState);
+        }
     }
-    
+
+
     public static void Update(ItemActionTimelineTrigger behavior, CharacterInterpolatedData animState)
     {
         var newAction = behavior.m_prevAction != animState.charAction;
