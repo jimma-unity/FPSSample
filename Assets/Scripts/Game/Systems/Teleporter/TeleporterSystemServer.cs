@@ -2,55 +2,35 @@
 using Unity.Entities;
 
 [DisableAutoCreation]
-public partial class TeleporterSystemServer : SystemBase
+public partial class TeleporterSystemServer : BaseComponentSystem
 {
-
-    public TeleporterSystemServer(GameWorld gameWorld)
-    {
-        m_GameWorld = gameWorld;
-    }
-
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        m_TeleporterServerGroup = GetEntityQuery(typeof(TeleporterServer), typeof(TeleporterPresentationData));
-    }
+    public TeleporterSystemServer(GameWorld gameWorld) : base(gameWorld) {}
 
     protected override void OnUpdate()
     {
-        var teleporters = m_TeleporterServerGroup.ToComponentArray<TeleporterServer>();
-        var presentationArray = m_TeleporterServerGroup.ToComponentDataArray<TeleporterPresentationData>(Allocator.TempJob);
-        var entities = m_TeleporterServerGroup.ToEntityArray(Allocator.TempJob);
-        for (int i = 0, c = teleporters.Length; i < c; i++)
+        foreach (var (presentationRW, entity) in
+                 SystemAPI.Query<RefRW<TeleporterPresentationData>>()
+                     .WithAll<TeleporterServer>()
+                     .WithEntityAccess())
         {
-            var t = teleporters[i];
+            var t = EntityManager.GetComponentObject<TeleporterServer>(entity);
 
             if (t.characterInside != null)
             {
-                
-
                 if (t.characterInside.owner != Entity.Null && EntityManager.HasComponent<Character>(t.characterInside.owner))
                 {
-                    var character = EntityManager.GetComponentObject<Character>(t.characterInside.owner);    
-                    
+                    var character = EntityManager.GetComponentObject<Character>(t.characterInside.owner);
+
                     var dstPos = t.targetTeleporter.GetSpawnPositionWorld();
                     var dstRot = t.targetTeleporter.GetSpawnRotationWorld();
 
                     character.TeleportTo(dstPos, dstRot);
 
-                    var presentation = presentationArray[i];
-                    presentation.effectTick = m_GameWorld.worldTime.tick;
-                    EntityManager.SetComponentData(entities[i],presentation);
+                    ref var presentation = ref presentationRW.ValueRW;
+                    presentation.effectTick = m_world.worldTime.tick;
                 }
                 t.characterInside = null;
-
             }
         }
-        
-        entities.Dispose();
-        presentationArray.Dispose();
     }
-
-    GameWorld m_GameWorld;
-    private EntityQuery m_TeleporterServerGroup;
 }

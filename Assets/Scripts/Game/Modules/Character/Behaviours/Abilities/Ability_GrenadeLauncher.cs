@@ -117,133 +117,126 @@ public class Ability_GrenadeLauncher : CharBehaviorFactory
 
 
 [DisableAutoCreation]
-partial class GrenadeLauncher_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,
-    Ability_GrenadeLauncher.PredictedState,Ability_GrenadeLauncher.Settings>
+partial class GrenadeLauncher_RequestActive : BaseComponentSystem
 {
     public GrenadeLauncher_RequestActive(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
-    protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        Ability_GrenadeLauncher.PredictedState predictedState, Ability_GrenadeLauncher.Settings settings)
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-            return;
-		
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-        abilityCtrl.behaviorState = command.buttons.IsSet(settings.activateButton) ?  
-            AbilityControl.State.RequestActive : AbilityControl.State.Idle;
-        EntityManager.SetComponentData(entity, abilityCtrl);			
+        foreach (var (charAbilityRO, abilityCtrlRW, settingsRO) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRO<Ability_GrenadeLauncher.Settings>>()
+                     .WithAll<Ability_GrenadeLauncher.PredictedState, ServerEntity>()
+                     .WithNone<DespawningEntity>())
+        {
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+            if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+                continue;
+
+            var command = SystemAPI.GetComponent<UserCommandComponentData>(charAbilityRO.ValueRO.character).command;
+            abilityCtrl.behaviorState = command.buttons.IsSet(settingsRO.ValueRO.activateButton) ?
+                AbilityControl.State.RequestActive : AbilityControl.State.Idle;
+        }
     }
 }
 
 
 [DisableAutoCreation]
-partial class GrenadeLauncher_Update : BaseComponentDataSystem<AbilityControl,Ability_GrenadeLauncher.PredictedState,Ability_GrenadeLauncher.Settings>
+partial class GrenadeLauncher_Update : BaseComponentSystem
 {
-    private EntityCommandBuffer ecb;
-    
     public GrenadeLauncher_Update(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
-    
+
     protected override void OnUpdate()
     {
-        ecb = new EntityCommandBuffer(Allocator.TempJob);
-        base.OnUpdate();
-        ecb.Playback(EntityManager);
-        ecb.Dispose();
-    }
-    
-    protected override void Update(Entity entity, AbilityControl abilityCtrl, Ability_GrenadeLauncher.PredictedState predictedState, Ability_GrenadeLauncher.Settings state)
-    {
         var time = m_world.worldTime;
-        
-        switch (predictedState.phase)
+        var ecb = new EntityCommandBuffer(Allocator.TempJob);
+
+        foreach (var (abilityCtrlRW, predictedStateRW, settingsRO, entity) in
+                 SystemAPI.Query<RefRW<AbilityControl>, RefRW<Ability_GrenadeLauncher.PredictedState>, RefRO<Ability_GrenadeLauncher.Settings>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            case Ability_GrenadeLauncher.Phase.Idle:
-                if (abilityCtrl.active == 1)
-                {
-                    var charAbility = EntityManager.GetComponentData<CharBehaviour>(entity);
-                    var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-                    var character = EntityManager.GetComponentObject<Character>(charAbility.character);
-                    
-                    abilityCtrl.behaviorState = AbilityControl.State.Active;
-                    
-                    predictedState.SetPhase(Ability_GrenadeLauncher.Phase.Active, time.tick);
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+            ref var predictedState = ref predictedStateRW.ValueRW;
+            var state = settingsRO.ValueRO;
 
-                    charPredictedState.SetAction(state.fireAction, time.tick);
-
-                    // Only spawn once for each tick (so it does not fire again when re-predicting)
-                    var localState = EntityManager.GetComponentData<Ability_GrenadeLauncher.LocalState>(entity);
-                    if (time.tick > localState.lastFireTick)
+            switch (predictedState.phase)
+            {
+                case Ability_GrenadeLauncher.Phase.Idle:
+                    if (abilityCtrl.active == 1)
                     {
-                        localState.lastFireTick = time.tick;
-                        EntityManager.SetComponentData(entity, localState);
-                        
-                        var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
-                        
-                        var interpolatedState = EntityManager.GetComponentData<Ability_GrenadeLauncher.InterpolatedState>(entity);
-                        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character)
-                            .command;
-                        
-                        var startDir = command.lookDir;
-                        var right = math.cross(new float3(0, 1, 0),startDir);
-                        var pitchRot = quaternion.AxisAngle(right,
-                            -math.radians(state.grenadePitchAngle));
-                        startDir = math.mul(pitchRot, startDir);
-                            
-                        var velocity = startDir*state.grenadeVelocity;
+                        var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
+                        var charPredictedStateRW = SystemAPI.GetComponentRW<CharacterPredictedData>(charAbility.character);
+                        ref var charPredictedState = ref charPredictedStateRW.ValueRW;
+                        var character = EntityManager.GetComponentObject<Character>(charAbility.character);
 
-                        GrenadeSpawnRequest.Create(ecb, state.assetGuid, eyePos,
-                            velocity, charAbility.character, character.teamId);
+                        abilityCtrl.behaviorState = AbilityControl.State.Active;
 
-                        interpolatedState.fireTick = time.tick;
-                        EntityManager.SetComponentData(entity, interpolatedState);
+                        predictedState.SetPhase(Ability_GrenadeLauncher.Phase.Active, time.tick);
+
+                        charPredictedState.SetAction(state.fireAction, time.tick);
+
+                        // Only spawn once for each tick (so it does not fire again when re-predicting)
+                        var localStateRW = SystemAPI.GetComponentRW<Ability_GrenadeLauncher.LocalState>(entity);
+                        if (time.tick > localStateRW.ValueRO.lastFireTick)
+                        {
+                            localStateRW.ValueRW.lastFireTick = time.tick;
+
+                            var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
+
+                            var command = SystemAPI.GetComponent<UserCommandComponentData>(charAbility.character).command;
+
+                            var startDir = command.lookDir;
+                            var right = math.cross(new float3(0, 1, 0),startDir);
+                            var pitchRot = quaternion.AxisAngle(right,
+                                -math.radians(state.grenadePitchAngle));
+                            startDir = math.mul(pitchRot, startDir);
+
+                            var velocity = startDir*state.grenadeVelocity;
+
+                            GrenadeSpawnRequest.Create(ecb, state.assetGuid, eyePos,
+                                velocity, charAbility.character, character.teamId);
+
+                            SystemAPI.GetComponentRW<Ability_GrenadeLauncher.InterpolatedState>(entity).ValueRW.fireTick = time.tick;
+                        }
                     }
-                    
-                    EntityManager.SetComponentData(entity, abilityCtrl);
-                    EntityManager.SetComponentData(entity, predictedState);
-                    EntityManager.SetComponentData(charAbility.character, charPredictedState);
-                }
-                break;
-            case Ability_GrenadeLauncher.Phase.Active:
-            {
-                var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
-                if (phaseDuration > state.activationDuration)
+                    break;
+                case Ability_GrenadeLauncher.Phase.Active:
                 {
-                    var charAbility = EntityManager.GetComponentData<CharBehaviour>(entity);
-                    var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-                    
-                    abilityCtrl.behaviorState = AbilityControl.State.Cooldown;
-                    
-                    predictedState.SetPhase(Ability_GrenadeLauncher.Phase.Cooldown, time.tick);
-                    
-                    charPredictedState.SetAction(CharacterPredictedData.Action.None, time.tick);
-                    
-                    EntityManager.SetComponentData(entity, abilityCtrl);
-                    EntityManager.SetComponentData(entity, predictedState);
-                    EntityManager.SetComponentData(charAbility.character, charPredictedState);
-                }
-                break;
-            }
-            case Ability_GrenadeLauncher.Phase.Cooldown:
-            {
-                var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
-                if (phaseDuration > state.cooldownDuration)
-                {
-                    abilityCtrl.behaviorState = AbilityControl.State.Idle;
+                    var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
+                    if (phaseDuration > state.activationDuration)
+                    {
+                        var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
 
-                    predictedState.SetPhase(Ability_GrenadeLauncher.Phase.Idle, time.tick);
-                    
-                    EntityManager.SetComponentData(entity, abilityCtrl);
-                    EntityManager.SetComponentData(entity, predictedState);
+                        abilityCtrl.behaviorState = AbilityControl.State.Cooldown;
+
+                        predictedState.SetPhase(Ability_GrenadeLauncher.Phase.Cooldown, time.tick);
+
+                        SystemAPI.GetComponentRW<CharacterPredictedData>(charAbility.character).ValueRW
+                            .SetAction(CharacterPredictedData.Action.None, time.tick);
+                    }
+                    break;
                 }
-                break;
+                case Ability_GrenadeLauncher.Phase.Cooldown:
+                {
+                    var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
+                    if (phaseDuration > state.cooldownDuration)
+                    {
+                        abilityCtrl.behaviorState = AbilityControl.State.Idle;
+
+                        predictedState.SetPhase(Ability_GrenadeLauncher.Phase.Idle, time.tick);
+                    }
+                    break;
+                }
             }
         }
 
+        ecb.Playback(EntityManager);
+        ecb.Dispose();
     }
 }

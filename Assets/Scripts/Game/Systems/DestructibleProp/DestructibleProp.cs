@@ -33,35 +33,29 @@ public class DestructibleProp : MonoBehaviour
 [DisableAutoCreation]
 public partial class UpdateDestructableProps : BaseComponentSystem
 {
-	EntityQuery Group;
-	
-	public UpdateDestructableProps(GameWorld world) : base(world) {}
-
-	protected override void OnCreate()
+	public UpdateDestructableProps(GameWorld world) : base(world)
 	{
-		base.OnCreate();
-		Group = GetEntityQuery(typeof(HitCollisionOwnerData), typeof(DestructibleProp),
-			typeof(DestructablePropReplicatedData));
 	}
 
 	protected override void OnUpdate()
 	{
-		var entityArray = Group.ToEntityArray(Allocator.TempJob);
-		var hitCollArray = Group.ToComponentDataArray<HitCollisionOwnerData>(Allocator.TempJob);
-		var propArray = Group.ToComponentArray<DestructibleProp>();
-		var replicatedDataArray = Group.ToComponentDataArray<DestructablePropReplicatedData>(Allocator.TempJob);
 		var ecb = new EntityCommandBuffer(Allocator.TempJob);
+
+		// SetActive on collision objects can create/destroy GameObjectEntity entities, so iterate a copy
+		var query = SystemAPI.QueryBuilder()
+			.WithAll<HitCollisionOwnerData, DestructablePropReplicatedData, DestructibleProp>().Build();
+		var entityArray = query.ToEntityArray(Allocator.Temp);
 
 		for (int i = 0; i < entityArray.Length; i++)
 		{
-			var prop = propArray[i];
-			
+			var entity = entityArray[i];
+			var prop = EntityManager.GetComponentObject<DestructibleProp>(entity);
+
 			if (prop.health <= 0)
 				continue;
 
-			var entity = entityArray[i];
 			var damageBuffer = EntityManager.GetBuffer<DamageEvent>(entity);
-			
+
 			if (damageBuffer.Length == 0)
 				continue;
 
@@ -81,17 +75,16 @@ public partial class UpdateDestructableProps : BaseComponentSystem
 
 			if (prop.health <= 0)
 			{
-				var replicatedState = replicatedDataArray[i];
-
-				var hitCollOwner = hitCollArray[i];
+				var hitCollOwner = EntityManager.GetComponentData<HitCollisionOwnerData>(entity);
 				hitCollOwner.collisionEnabled = 0;
-				EntityManager.SetComponentData(entity,hitCollOwner);
+				EntityManager.SetComponentData(entity, hitCollOwner);
 
 				foreach (var gameObject in prop.collision)
 				{
 					gameObject.SetActive(false);
 				}
 
+				var replicatedState = EntityManager.GetComponentData<DestructablePropReplicatedData>(entity);
 				replicatedState.destroyedTick = m_world.worldTime.tick;
 
 				// Create splash damage
@@ -108,15 +101,13 @@ public partial class UpdateDestructableProps : BaseComponentSystem
 					SplashDamageRequest.Create(ecb, m_world.worldTime.tick, instigator, splashCenter,
 						collisionMask, prop.splashDamage);
 				}
-				
-				EntityManager.SetComponentData(entity,replicatedState);
+
+				EntityManager.SetComponentData(entity, replicatedState);
 			}
 		}
 
+		entityArray.Dispose();
 		ecb.Playback(EntityManager);
 		ecb.Dispose();
-		entityArray.Dispose();
-		hitCollArray.Dispose();
-		replicatedDataArray.Dispose();
 	}
-} 
+}

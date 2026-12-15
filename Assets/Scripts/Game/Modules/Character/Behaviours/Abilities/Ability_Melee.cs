@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 
@@ -120,168 +119,170 @@ public class Ability_Melee : CharBehaviorFactory
 
 
 [DisableAutoCreation]
-partial class Melee_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,
-    Ability_Melee.PredictedState,Ability_Melee.Settings>
+partial class Melee_RequestActive : BaseComponentSystem
 {
     public Melee_RequestActive(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
-    }
-
-    protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        Ability_Melee.PredictedState predictedState, Ability_Melee.Settings settings)
-    {
-        if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-            return;
-		
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-        abilityCtrl.behaviorState = command.buttons.IsSet(settings.activateButton) ?  
-            AbilityControl.State.RequestActive : AbilityControl.State.Idle;
-        EntityManager.SetComponentData(entity, abilityCtrl);			
-    }
-}
-
-
-[DisableAutoCreation]
-partial class Melee_Update : BaseComponentDataSystem<CharBehaviour,AbilityControl, Ability_Melee.LocalState,
-    Ability_Melee.PredictedState, Ability_Melee.Settings>
-{
-    public Melee_Update(GameWorld world) : base(world)
-    {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
-    }
-    
-    protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        Ability_Melee.LocalState localState, Ability_Melee.PredictedState predictedState, Ability_Melee.Settings settings)
-    {
-        var time = m_world.worldTime;
-
-        if (abilityCtrl.active == 0)
-        {
-            if(predictedState.phase != Ability_Melee.Phase.Idle)
-                predictedState.SetPhase(Ability_Melee.Phase.Idle, time.tick);
-            EntityManager.SetComponentData(abilityEntity, predictedState);
-            return;
-        }
-            
-        switch (predictedState.phase)
-        {
-            case Ability_Melee.Phase.Idle:
-                {
-                    var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-
-                    abilityCtrl.behaviorState = AbilityControl.State.Active;
-                    predictedState.SetPhase(Ability_Melee.Phase.Punch, time.tick);
-                    charPredictedState.SetAction(settings.punchAction, time.tick);
-                    
-                    EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-                    EntityManager.SetComponentData(abilityEntity, predictedState);
-                    EntityManager.SetComponentData(charAbility.character, charPredictedState);
-
-                    break;
-                }
-            case Ability_Melee.Phase.Punch:
-                {
-                    var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
-                    if (phaseDuration >= settings.impactTime)
-                    {
-                        var character = EntityManager.GetComponentObject<Character>(charAbility.character);
-                        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-                        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-                        var viewDir = command.lookDir;
-                        var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
-
-                        predictedState.SetPhase(Ability_Melee.Phase.Hold, time.tick);
-
-                        var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
-                        localState.rayQueryId = queryReciever.RegisterQuery(new RaySphereQueryReciever.Query()
-                        {
-                            origin = eyePos,
-                            direction = viewDir,
-                            distance = settings.damageDist,
-                            ExcludeOwner = charAbility.character,
-                            hitCollisionTestTick = command.renderTick,
-                            radius = settings.damageRadius,
-                            mask = ~0U,
-                        });
-
-                        EntityManager.SetComponentData(abilityEntity,localState);
-                        EntityManager.SetComponentData(abilityEntity, predictedState);
-                        
-                        break;
-                    }
-                    break;
-                }
-            case Ability_Melee.Phase.Hold:
-                {
-                    var holdEndDuration = 1.0f / settings.punchPerSecond - settings.impactTime;   
-                    var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
-                    if (phaseDuration > holdEndDuration)
-                    {
-                        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-
-                        abilityCtrl.behaviorState = AbilityControl.State.Idle;
-                        predictedState.SetPhase(Ability_Melee.Phase.Idle, time.tick);
-                        charPredictedState.SetAction(CharacterPredictedData.Action.None, time.tick);
-
-                        EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-                        EntityManager.SetComponentData(abilityEntity, predictedState);
-                        EntityManager.SetComponentData(charAbility.character, charPredictedState);
-
-                        break;
-                    }
-
-                    break;
-                }
-        }
-       
-    }
-}
-
-
-[DisableAutoCreation]
-partial class Melee_HandleCollision : BaseComponentDataSystem<Ability_Melee.LocalState>
-{
-    private EntityCommandBuffer ecb;
-    
-    public Melee_HandleCollision(GameWorld world) : base(world)
-    {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
     protected override void OnUpdate()
     {
-        ecb = new EntityCommandBuffer(Allocator.TempJob);
-        base.OnUpdate();
-        ecb.Playback(EntityManager);
-        ecb.Dispose();
-    }
-    
-    protected override void Update(Entity abilityEntity, Ability_Melee.LocalState localState)
-    {
-        if (localState.rayQueryId == -1)
-            return;
-        
-        var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
-        
-        RaySphereQueryReciever.Query query;
-        RaySphereQueryReciever.QueryResult queryResult;
-        queryReciever.GetResult(localState.rayQueryId, out query, out queryResult);
-        localState.rayQueryId = -1;
-        
-        if (queryResult.hitCollisionOwner != Entity.Null)
+        foreach (var (charAbilityRO, abilityCtrlRW, settingsRO, entity) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRO<Ability_Melee.Settings>>()
+                     .WithAll<Ability_Melee.PredictedState, ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);       
-            var settings = EntityManager.GetComponentData<Ability_Melee.Settings>(abilityEntity);
+            var charAbility = charAbilityRO.ValueRO;
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+            var settings = settingsRO.ValueRO;
 
-            var damageEventBuffer = EntityManager.GetBuffer<DamageEvent>(queryResult.hitCollisionOwner);
-            DamageEvent.AddEvent(damageEventBuffer, charAbility.character, settings.damage, query.direction, settings.damageImpulse);
+            if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+                continue;
 
-            var interpolatedState = EntityManager.GetComponentData<Ability_Melee.InterpolatedState>(abilityEntity);
-            interpolatedState.impactTick = m_world.worldTime.tick;            
-            ecb.SetComponent(abilityEntity, interpolatedState);
+            var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+            abilityCtrl.behaviorState = command.buttons.IsSet(settings.activateButton) ?
+                AbilityControl.State.RequestActive : AbilityControl.State.Idle;
         }
-        
-        EntityManager.SetComponentData(abilityEntity, localState);
+    }
+}
+
+
+[DisableAutoCreation]
+partial class Melee_Update : BaseComponentSystem
+{
+    public Melee_Update(GameWorld world) : base(world)
+    {
+    }
+
+    protected override void OnUpdate()
+    {
+        var time = m_world.worldTime;
+        var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
+
+        foreach (var (charAbilityRO, abilityCtrlRW, localStateRW, predictedStateRW, settingsRO, abilityEntity) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRW<Ability_Melee.LocalState>,
+                         RefRW<Ability_Melee.PredictedState>, RefRO<Ability_Melee.Settings>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
+        {
+            var charAbility = charAbilityRO.ValueRO;
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+            ref var localState = ref localStateRW.ValueRW;
+            ref var predictedState = ref predictedStateRW.ValueRW;
+            var settings = settingsRO.ValueRO;
+
+            if (abilityCtrl.active == 0)
+            {
+                if (predictedState.phase != Ability_Melee.Phase.Idle)
+                    predictedState.SetPhase(Ability_Melee.Phase.Idle, time.tick);
+                continue;
+            }
+
+            switch (predictedState.phase)
+            {
+                case Ability_Melee.Phase.Idle:
+                    {
+                        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+
+                        abilityCtrl.behaviorState = AbilityControl.State.Active;
+                        predictedState.SetPhase(Ability_Melee.Phase.Punch, time.tick);
+                        charPredictedState.SetAction(settings.punchAction, time.tick);
+
+                        EntityManager.SetComponentData(charAbility.character, charPredictedState);
+
+                        break;
+                    }
+                case Ability_Melee.Phase.Punch:
+                    {
+                        var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
+                        if (phaseDuration >= settings.impactTime)
+                        {
+                            var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+                            var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+                            var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+                            var viewDir = command.lookDir;
+                            var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
+
+                            predictedState.SetPhase(Ability_Melee.Phase.Hold, time.tick);
+
+                            localState.rayQueryId = queryReciever.RegisterQuery(new RaySphereQueryReciever.Query()
+                            {
+                                origin = eyePos,
+                                direction = viewDir,
+                                distance = settings.damageDist,
+                                ExcludeOwner = charAbility.character,
+                                hitCollisionTestTick = command.renderTick,
+                                radius = settings.damageRadius,
+                                mask = ~0U,
+                            });
+
+                            break;
+                        }
+                        break;
+                    }
+                case Ability_Melee.Phase.Hold:
+                    {
+                        var holdEndDuration = 1.0f / settings.punchPerSecond - settings.impactTime;
+                        var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
+                        if (phaseDuration > holdEndDuration)
+                        {
+                            var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+
+                            abilityCtrl.behaviorState = AbilityControl.State.Idle;
+                            predictedState.SetPhase(Ability_Melee.Phase.Idle, time.tick);
+                            charPredictedState.SetAction(CharacterPredictedData.Action.None, time.tick);
+
+                            EntityManager.SetComponentData(charAbility.character, charPredictedState);
+
+                            break;
+                        }
+
+                        break;
+                    }
+            }
+        }
+    }
+}
+
+
+[DisableAutoCreation]
+partial class Melee_HandleCollision : BaseComponentSystem
+{
+    public Melee_HandleCollision(GameWorld world) : base(world)
+    {
+    }
+
+    protected override void OnUpdate()
+    {
+        var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
+
+        foreach (var (localStateRW, entity) in
+                 SystemAPI.Query<RefRW<Ability_Melee.LocalState>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
+        {
+            ref var localState = ref localStateRW.ValueRW;
+            if (localState.rayQueryId == -1)
+                continue;
+
+            RaySphereQueryReciever.Query query;
+            RaySphereQueryReciever.QueryResult queryResult;
+            queryReciever.GetResult(localState.rayQueryId, out query, out queryResult);
+            localState.rayQueryId = -1;
+
+            if (queryResult.hitCollisionOwner != Entity.Null)
+            {
+                var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
+                var settings = SystemAPI.GetComponent<Ability_Melee.Settings>(entity);
+
+                var damageEventBuffer = SystemAPI.GetBuffer<DamageEvent>(queryResult.hitCollisionOwner);
+                DamageEvent.AddEvent(damageEventBuffer, charAbility.character, settings.damage, query.direction, settings.damageImpulse);
+
+                SystemAPI.GetComponentRW<Ability_Melee.InterpolatedState>(entity).ValueRW.impactTick = m_world.worldTime.tick;
+            }
+        }
     }
 }

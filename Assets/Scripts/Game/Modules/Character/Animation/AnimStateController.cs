@@ -101,13 +101,19 @@ public partial class HandleAnimStateCtrlSpawn : InitializeComponentSystem<AnimSt
 }
 
 [DisableAutoCreation]
-public partial class HandleAnimStateCtrlDespawn : DeinitializeComponentSystem<AnimStateController>
+public partial class HandleAnimStateCtrlDespawn : BaseComponentSystem
 {
     public HandleAnimStateCtrlDespawn(GameWorld world)
         : base(world) { }
-    
-    protected override void Deinitialize(Entity entity, AnimStateController component)
+
+    protected override void OnUpdate()
     {
-        component.Deinitialize();
+        // Deinitialize only tears down the PlayableGraph (no structural changes), so iterate the query directly
+        foreach (var animStateCtrl in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<AnimStateController>>()
+                     .WithAll<DespawningEntity>())
+        {
+            animStateCtrl.Value.Deinitialize();
+        }
     }
 }

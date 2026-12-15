@@ -100,121 +100,117 @@ public class Ability_ProjectileLauncher : CharBehaviorFactory
 }
                   
 [DisableAutoCreation]
-partial class ProjectileLauncher_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,
-    Ability_ProjectileLauncher.PredictedState,Ability_ProjectileLauncher.Settings>
+partial class ProjectileLauncher_RequestActive : BaseComponentSystem
 {
     public ProjectileLauncher_RequestActive(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
-    protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        Ability_ProjectileLauncher.PredictedState predictedState, Ability_ProjectileLauncher.Settings settings)
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-            return;
-		
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-        abilityCtrl.behaviorState = command.buttons.IsSet(settings.activateButton) ?  
-            AbilityControl.State.RequestActive : AbilityControl.State.Idle;
-        EntityManager.SetComponentData(entity, abilityCtrl);			
+        foreach (var (charAbilityRO, abilityCtrlRW, settingsRO) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRO<Ability_ProjectileLauncher.Settings>>()
+                     .WithAll<Ability_ProjectileLauncher.PredictedState, ServerEntity>()
+                     .WithNone<DespawningEntity>())
+        {
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+            if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+                continue;
+
+            var command = SystemAPI.GetComponent<UserCommandComponentData>(charAbilityRO.ValueRO.character).command;
+            abilityCtrl.behaviorState = command.buttons.IsSet(settingsRO.ValueRO.activateButton) ?
+                AbilityControl.State.RequestActive : AbilityControl.State.Idle;
+        }
     }
 }
 
 
 
 [DisableAutoCreation]
-partial class ProjectileLauncher_Update : BaseComponentDataSystem<AbilityControl,Ability_ProjectileLauncher.PredictedState,
-    Ability_ProjectileLauncher.Settings>
+partial class ProjectileLauncher_Update : BaseComponentSystem
 {
-    private EntityCommandBuffer ecb;
-    
     public ProjectileLauncher_Update(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
-    
+
     protected override void OnUpdate()
     {
-        ecb = new EntityCommandBuffer(Allocator.TempJob);
-        base.OnUpdate();
-        ecb.Playback(EntityManager);
-        ecb.Dispose();
-    }
-
-    protected override void Update(Entity entity, AbilityControl abilityCtrl, Ability_ProjectileLauncher.PredictedState predictedState, Ability_ProjectileLauncher.Settings state)
-    {
         var time = m_world.worldTime;
-        switch (abilityCtrl.behaviorState)
+        var ecb = new EntityCommandBuffer(Allocator.TempJob);
+
+        foreach (var (abilityCtrlRW, predictedStateRW, settingsRO, entity) in
+                 SystemAPI.Query<RefRW<AbilityControl>, RefRW<Ability_ProjectileLauncher.PredictedState>, RefRO<Ability_ProjectileLauncher.Settings>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            case AbilityControl.State.RequestActive:
-                if (abilityCtrl.active == 1)
-                {
-                    var charAbility = EntityManager.GetComponentData<CharBehaviour>(entity);
-                    var character = EntityManager.GetComponentObject<Character>(charAbility.character);
-                    var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-                    
-                    abilityCtrl.behaviorState = AbilityControl.State.Active;
-                    predictedState.activeTick = time.tick;
-                    
-//                    GameDebug.Log("Ability_ProjectileLauncher SetAction:" + state.fireAction + " tick:" + time.tick);
-                    charPredictedState.SetAction(state.fireAction, time.tick);
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+            ref var predictedState = ref predictedStateRW.ValueRW;
+            var state = settingsRO.ValueRO;
 
-                    // Only spawn once for each tick (so it does not fire again when re-predicting)
-                    var localState = EntityManager.GetComponentData<Ability_ProjectileLauncher.LocalState>(entity);
-                    if (time.tick > localState.lastFireTick)
+            switch (abilityCtrl.behaviorState)
+            {
+                case AbilityControl.State.RequestActive:
+                    if (abilityCtrl.active == 1)
                     {
-                        localState.lastFireTick = time.tick;
-                        EntityManager.SetComponentData(entity, localState);
-                        
-                        var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
-                        var interpolatedState = EntityManager.GetComponentData<Ability_ProjectileLauncher.InterpolatedState>(entity);
-                        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character)
-                            .command;
-                        
-                        var endPos = eyePos + command.lookDir * state.projectileRange;
-                        ProjectileRequest.Create(ecb, time.tick, time.tick - command.renderTick,
-                            state.projectileAssetGuid, charAbility.character, character.teamId, eyePos, endPos);
+                        var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
+                        var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+                        var charPredictedStateRW = SystemAPI.GetComponentRW<CharacterPredictedData>(charAbility.character);
+                        ref var charPredictedState = ref charPredictedStateRW.ValueRW;
 
-                        interpolatedState.fireTick = time.tick;
-                        EntityManager.SetComponentData(entity, interpolatedState);
+                        abilityCtrl.behaviorState = AbilityControl.State.Active;
+                        predictedState.activeTick = time.tick;
+
+//                        GameDebug.Log("Ability_ProjectileLauncher SetAction:" + state.fireAction + " tick:" + time.tick);
+                        charPredictedState.SetAction(state.fireAction, time.tick);
+
+                        // Only spawn once for each tick (so it does not fire again when re-predicting)
+                        var localStateRW = SystemAPI.GetComponentRW<Ability_ProjectileLauncher.LocalState>(entity);
+                        if (time.tick > localStateRW.ValueRO.lastFireTick)
+                        {
+                            localStateRW.ValueRW.lastFireTick = time.tick;
+
+                            var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
+                            var command = SystemAPI.GetComponent<UserCommandComponentData>(charAbility.character).command;
+
+                            var endPos = eyePos + command.lookDir * state.projectileRange;
+                            ProjectileRequest.Create(ecb, time.tick, time.tick - command.renderTick,
+                                state.projectileAssetGuid, charAbility.character, character.teamId, eyePos, endPos);
+
+                            SystemAPI.GetComponentRW<Ability_ProjectileLauncher.InterpolatedState>(entity).ValueRW.fireTick = time.tick;
+                        }
                     }
-                    
-                    EntityManager.SetComponentData(entity, abilityCtrl);
-                    EntityManager.SetComponentData(entity, predictedState);
-                    EntityManager.SetComponentData(charAbility.character, charPredictedState);
-                }
-                break;
-            case AbilityControl.State.Active:
-            {
-                var phaseDuration = time.DurationSinceTick(predictedState.activeTick);
-                if (phaseDuration > state.activationDuration)
+                    break;
+                case AbilityControl.State.Active:
                 {
-                    var charAbility = EntityManager.GetComponentData<CharBehaviour>(entity);
-                    var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+                    var phaseDuration = time.DurationSinceTick(predictedState.activeTick);
+                    if (phaseDuration > state.activationDuration)
+                    {
+                        var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
 
-                    abilityCtrl.behaviorState = AbilityControl.State.Cooldown;
-                    
-//                    GameDebug.Log("Ability_ProjectileLauncher SetAction:" + CharPredictedStateData.Action.None + " tick:" + time.tick);
-                    charPredictedState.SetAction(CharacterPredictedData.Action.None, time.tick);
-                    
-                    EntityManager.SetComponentData(entity, abilityCtrl);
-                    EntityManager.SetComponentData(charAbility.character, charPredictedState);
+                        abilityCtrl.behaviorState = AbilityControl.State.Cooldown;
+
+//                        GameDebug.Log("Ability_ProjectileLauncher SetAction:" + CharPredictedStateData.Action.None + " tick:" + time.tick);
+                        SystemAPI.GetComponentRW<CharacterPredictedData>(charAbility.character).ValueRW
+                            .SetAction(CharacterPredictedData.Action.None, time.tick);
+                    }
+                    break;
                 }
-                break;
-            }
-            case AbilityControl.State.Cooldown:
-            {
-                var phaseDuration = time.DurationSinceTick(predictedState.activeTick);
-                if (phaseDuration > state.cooldownDuration)
+                case AbilityControl.State.Cooldown:
                 {
-                    abilityCtrl.behaviorState = AbilityControl.State.Idle;
-                    EntityManager.SetComponentData(entity, abilityCtrl);
+                    var phaseDuration = time.DurationSinceTick(predictedState.activeTick);
+                    if (phaseDuration > state.cooldownDuration)
+                    {
+                        abilityCtrl.behaviorState = AbilityControl.State.Idle;
+                    }
+                    break;
                 }
-                break;
             }
         }
 
+        ecb.Playback(EntityManager);
+        ecb.Dispose();
     }
 }
 

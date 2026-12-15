@@ -27,34 +27,39 @@ public class Ability_Movement : CharBehaviorFactory
 
 
 [DisableAutoCreation]
-partial class Movement_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,Ability_Movement.Settings>
+partial class Movement_RequestActive : BaseComponentSystem
 {
     public Movement_RequestActive(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
-    protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl,
-        Ability_Movement.Settings settings)
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-            return;
-
-        if (abilityCtrl.active == 0 && abilityCtrl.behaviorState != AbilityControl.State.RequestActive)
+        foreach (var abilityCtrlRW in
+                 SystemAPI.Query<RefRW<AbilityControl>>()
+                     .WithAll<CharBehaviour, Ability_Movement.Settings, ServerEntity>()
+                     .WithNone<DespawningEntity>())
         {
-            abilityCtrl.behaviorState = AbilityControl.State.RequestActive;
-            EntityManager.SetComponentData(entity, abilityCtrl);
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+            if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+                continue;
+
+            if (abilityCtrl.active == 0 && abilityCtrl.behaviorState != AbilityControl.State.RequestActive)
+            {
+                abilityCtrl.behaviorState = AbilityControl.State.RequestActive;
+            }
         }
     }
 }
 
 
 [DisableAutoCreation]
-partial class Movement_Update : BaseComponentDataSystem<CharBehaviour, AbilityControl, Ability_Movement.Settings>
+partial class Movement_Update : BaseComponentSystem
 {
     [ConfigVar(Name = "debug.charactermove", Description = "Show graphs of one character's movement along x, y, z", DefaultValue = "0")]
     public static ConfigVar debugCharacterMove;
-    
+
     // Debugging graphs to show player movement in 3 axis
     static float[] movehist_x = new float[100];
     static float[] movehist_y = new float[100];
@@ -62,149 +67,155 @@ partial class Movement_Update : BaseComponentDataSystem<CharBehaviour, AbilityCo
     static float lastUsedFrame;
 
     readonly int m_platformLayer;
-    readonly int m_charCollisionALayer; 
-    readonly int m_charCollisionBLayer; 
+    readonly int m_charCollisionALayer;
+    readonly int m_charCollisionBLayer;
 
     public Movement_Update(GameWorld world) : base(world)
     {
         m_platformLayer = LayerMask.NameToLayer("Platform");
         m_charCollisionALayer = LayerMask.NameToLayer("CharCollisionA");
         m_charCollisionBLayer = LayerMask.NameToLayer("CharCollisionB");
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
-    
-    protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, Ability_Movement.Settings settings )
+
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.active == 0)
+        foreach (var (charAbilityRO, abilityCtrlRW) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>>()
+                     .WithAll<Ability_Movement.Settings, ServerEntity>()
+                     .WithNone<DespawningEntity>())
         {
-            if (abilityCtrl.behaviorState != AbilityControl.State.Idle)
+            var charAbility = charAbilityRO.ValueRO;
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+            if (abilityCtrl.active == 0)
             {
-                abilityCtrl.behaviorState = AbilityControl.State.Idle;
-                EntityManager.SetComponentData(abilityEntity, abilityCtrl);
+                if (abilityCtrl.behaviorState != AbilityControl.State.Idle)
+                {
+                    abilityCtrl.behaviorState = AbilityControl.State.Idle;
+                }
+                continue;
             }
-            return;
-        }
 
-        // Movement is always active (unless canceled)
-        abilityCtrl.behaviorState = AbilityControl.State.Active;
-        EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-        
-        
-        var time = m_world.worldTime;
-       
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-        var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-        var character = EntityManager.GetComponentObject<Character>(charAbility.character);
-        
-        var newPhase = CharacterPredictedData.LocoState.MaxValue;
-        
-        var phaseDuration = time.DurationSinceTick(predictedState.locoStartTick);
+            // Movement is always active (unless canceled)
+            abilityCtrl.behaviorState = AbilityControl.State.Active;
 
-        var isOnGround = predictedState.IsOnGround();
-        var isMoveWanted = command.moveMagnitude != 0.0f;
 
-        // Ground movement
-        if (isOnGround)
-        {
-            if (isMoveWanted)
+            var time = m_world.worldTime;
+
+            var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+            var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+            var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+
+            var newPhase = CharacterPredictedData.LocoState.MaxValue;
+
+            var phaseDuration = time.DurationSinceTick(predictedState.locoStartTick);
+
+            var isOnGround = predictedState.IsOnGround();
+            var isMoveWanted = command.moveMagnitude != 0.0f;
+
+            // Ground movement
+            if (isOnGround)
             {
-                newPhase = CharacterPredictedData.LocoState.GroundMove;
+                if (isMoveWanted)
+                {
+                    newPhase = CharacterPredictedData.LocoState.GroundMove;
+                }
+                else
+                {
+                    newPhase = CharacterPredictedData.LocoState.Stand;
+                }
             }
-            else
+
+            // Jump
+            if (isOnGround)
+                predictedState.jumpCount = 0;
+
+            if (command.buttons.IsSet(UserCommand.Button.Jump) && isOnGround)
             {
-                newPhase = CharacterPredictedData.LocoState.Stand;
+                predictedState.jumpCount = 1;
+                newPhase = CharacterPredictedData.LocoState.Jump;
             }
-        }
-        
-        // Jump
-        if (isOnGround)
-            predictedState.jumpCount = 0;
 
-        if (command.buttons.IsSet(UserCommand.Button.Jump) && isOnGround)
-        {
-            predictedState.jumpCount = 1;
-            newPhase = CharacterPredictedData.LocoState.Jump;
-        }
-
-        if (command.buttons.IsSet(UserCommand.Button.Jump) && predictedState.locoState == CharacterPredictedData.LocoState.InAir && predictedState.jumpCount < 2)
-        {
-            predictedState.jumpCount = predictedState.jumpCount + 1;
-            predictedState.velocity.y = 0;
-            newPhase = CharacterPredictedData.LocoState.DoubleJump;
-        }
-
-        if (predictedState.locoState == CharacterPredictedData.LocoState.Jump || predictedState.locoState == CharacterPredictedData.LocoState.DoubleJump)
-        {
-            if (phaseDuration >= Game.config.jumpAscentDuration)
+            if (command.buttons.IsSet(UserCommand.Button.Jump) && predictedState.locoState == CharacterPredictedData.LocoState.InAir && predictedState.jumpCount < 2)
             {
-                newPhase = CharacterPredictedData.LocoState.InAir;
+                predictedState.jumpCount = predictedState.jumpCount + 1;
+                predictedState.velocity.y = 0;
+                newPhase = CharacterPredictedData.LocoState.DoubleJump;
             }
-        }
 
-        // Set phase start tick if phase has changed
-        if (newPhase != CharacterPredictedData.LocoState.MaxValue && newPhase != predictedState.locoState)
-        {
-            predictedState.locoState = newPhase;
-            predictedState.locoStartTick = time.tick;
-        }
-        
-        if (debugCharacterMove.IntValue > 0)
-        {
-            // Only show for one player
-            var frameCount = m_world.worldTime.tick;
-            if (lastUsedFrame < frameCount)
+            if (predictedState.locoState == CharacterPredictedData.LocoState.Jump || predictedState.locoState == CharacterPredictedData.LocoState.DoubleJump)
             {
-                lastUsedFrame = frameCount;
-
-                int o = frameCount % movehist_x.Length;
-                movehist_x[o] = predictedState.position.x % 10.0f;
-                movehist_y[o] = predictedState.position.y % 10.0f;
-                movehist_z[o] = predictedState.position.z % 10.0f;
-
-                DebugOverlay.DrawGraph(4, 4, 10, 5, movehist_x, o, Color.red, 10.0f);
-                DebugOverlay.DrawGraph(4, 12, 10, 5, movehist_y, o, Color.green, 10.0f);
-                DebugOverlay.DrawGraph(4, 20, 10, 5, movehist_z, o, Color.blue, 10.0f);
+                if (phaseDuration >= Game.config.jumpAscentDuration)
+                {
+                    newPhase = CharacterPredictedData.LocoState.InAir;
+                }
             }
-        }
 
-        if (time.tick != predictedState.tick + 1)
-            GameDebug.Log("Update tick invalid. Game tick:" + time.tick + " but current state is at tick:" + predictedState.tick);
-
-        predictedState.tick = time.tick;
-
-        // Apply damange impulse from previus frame
-        if (time.tick == predictedState.damageTick + 1)
-        {
-            predictedState.velocity += predictedState.damageDirection*predictedState.damageImpulse;
-            predictedState.locoState = CharacterPredictedData.LocoState.InAir;
-            predictedState.locoStartTick = time.tick;
-        }
-        
-        var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charAbility.character);
-
-        // Simple adjust of height while on platform
-        if (predictedState.locoState == CharacterPredictedData.LocoState.Stand && 
-            character.groundCollider != null && 
-            character.groundCollider.gameObject.layer == m_platformLayer)
-        {
-            if (character.altitude < moveQuery.settings.skinWidth - 0.01f )
+            // Set phase start tick if phase has changed
+            if (newPhase != CharacterPredictedData.LocoState.MaxValue && newPhase != predictedState.locoState)
             {
-                var platform = character.groundCollider;
-                var posY = platform.transform.position.y + moveQuery.settings.skinWidth;
-                predictedState.position.y = posY;
+                predictedState.locoState = newPhase;
+                predictedState.locoStartTick = time.tick;
             }
+
+            if (debugCharacterMove.IntValue > 0)
+            {
+                // Only show for one player
+                var frameCount = m_world.worldTime.tick;
+                if (lastUsedFrame < frameCount)
+                {
+                    lastUsedFrame = frameCount;
+
+                    int o = frameCount % movehist_x.Length;
+                    movehist_x[o] = predictedState.position.x % 10.0f;
+                    movehist_y[o] = predictedState.position.y % 10.0f;
+                    movehist_z[o] = predictedState.position.z % 10.0f;
+
+                    DebugOverlay.DrawGraph(4, 4, 10, 5, movehist_x, o, Color.red, 10.0f);
+                    DebugOverlay.DrawGraph(4, 12, 10, 5, movehist_y, o, Color.green, 10.0f);
+                    DebugOverlay.DrawGraph(4, 20, 10, 5, movehist_z, o, Color.blue, 10.0f);
+                }
+            }
+
+            if (time.tick != predictedState.tick + 1)
+                GameDebug.Log("Update tick invalid. Game tick:" + time.tick + " but current state is at tick:" + predictedState.tick);
+
+            predictedState.tick = time.tick;
+
+            // Apply damange impulse from previus frame
+            if (time.tick == predictedState.damageTick + 1)
+            {
+                predictedState.velocity += predictedState.damageDirection*predictedState.damageImpulse;
+                predictedState.locoState = CharacterPredictedData.LocoState.InAir;
+                predictedState.locoStartTick = time.tick;
+            }
+
+            var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charAbility.character);
+
+            // Simple adjust of height while on platform
+            if (predictedState.locoState == CharacterPredictedData.LocoState.Stand &&
+                character.groundCollider != null &&
+                character.groundCollider.gameObject.layer == m_platformLayer)
+            {
+                if (character.altitude < moveQuery.settings.skinWidth - 0.01f)
+                {
+                    var platform = character.groundCollider;
+                    var posY = platform.transform.position.y + moveQuery.settings.skinWidth;
+                    predictedState.position.y = posY;
+                }
+            }
+
+            // Calculate movement and move character
+            var deltaPos = Vector3.zero;
+            CalculateMovement(ref time, ref predictedState, ref command, ref deltaPos);
+
+            // Setup movement query
+            moveQuery.collisionLayer = character.teamId == 0 ? m_charCollisionALayer : m_charCollisionBLayer;
+            moveQuery.moveQueryStart = predictedState.position;
+            moveQuery.moveQueryEnd = moveQuery.moveQueryStart + (float3)deltaPos;
+
+            EntityManager.SetComponentData(charAbility.character, predictedState);
         }
-
-        // Calculate movement and move character
-        var deltaPos = Vector3.zero;
-        CalculateMovement(ref time, ref predictedState, ref command, ref deltaPos);
-
-        // Setup movement query
-        moveQuery.collisionLayer = character.teamId == 0 ? m_charCollisionALayer : m_charCollisionBLayer;
-        moveQuery.moveQueryStart = predictedState.position;
-        moveQuery.moveQueryEnd = moveQuery.moveQueryStart + (float3)deltaPos;
-        
-        EntityManager.SetComponentData(charAbility.character,predictedState);
     }
     
     void CalculateMovement(ref GameTime gameTime, ref CharacterPredictedData predicted, ref UserCommand command, ref Vector3 deltaPos)
@@ -298,55 +309,62 @@ partial class Movement_Update : BaseComponentDataSystem<CharBehaviour, AbilityCo
 }
 
 [DisableAutoCreation]
-partial class Movement_HandleCollision : BaseComponentDataSystem<CharBehaviour, AbilityControl, Ability_Movement.Settings>
+partial class Movement_HandleCollision : BaseComponentSystem
 {
     public Movement_HandleCollision(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
-    
-    protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, Ability_Movement.Settings settings)
+
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.active == 0)
-            return;
-
-        
-        var time = m_world.worldTime;
-        var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-        var query = EntityManager.GetComponentObject<CharacterMoveQuery>(charAbility.character);
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-
-        // Check for ground change (hitting ground or leaving ground)  
-        var isOnGround = predictedState.IsOnGround();
-        if (isOnGround != query.isGrounded)
+        foreach (var (charAbilityRO, abilityCtrlRO) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRO<AbilityControl>>()
+                     .WithAll<Ability_Movement.Settings, ServerEntity>()
+                     .WithNone<DespawningEntity>())
         {
-            if (query.isGrounded)
+            var charAbility = charAbilityRO.ValueRO;
+            var abilityCtrl = abilityCtrlRO.ValueRO;
+
+            if (abilityCtrl.active == 0)
+                continue;
+
+            var time = m_world.worldTime;
+            var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+            var query = EntityManager.GetComponentObject<CharacterMoveQuery>(charAbility.character);
+            var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+
+            // Check for ground change (hitting ground or leaving ground)
+            var isOnGround = predictedState.IsOnGround();
+            if (isOnGround != query.isGrounded)
             {
-                if (command.moveMagnitude != 0.0f)
+                if (query.isGrounded)
                 {
-                    predictedState.locoState = CharacterPredictedData.LocoState.GroundMove;  
+                    if (command.moveMagnitude != 0.0f)
+                    {
+                        predictedState.locoState = CharacterPredictedData.LocoState.GroundMove;
+                    }
+                    else
+                    {
+                        predictedState.locoState = CharacterPredictedData.LocoState.Stand;
+                    }
                 }
                 else
                 {
-                    predictedState.locoState = CharacterPredictedData.LocoState.Stand;    
+                    predictedState.locoState = CharacterPredictedData.LocoState.InAir;
                 }
+
+                predictedState.locoStartTick = time.tick;
             }
-            else
-            {
-                predictedState.locoState = CharacterPredictedData.LocoState.InAir;                    
-            }
-            
-            predictedState.locoStartTick = time.tick;
+
+            // Manually calculate resulting velocity as characterController.velocity is linked to Time.deltaTime
+            var newPos = query.moveQueryResult;
+            var oldPos = query.moveQueryStart;
+            var velocity = (newPos - oldPos) / time.tickDuration;
+
+            predictedState.velocity = velocity;
+            predictedState.position = query.moveQueryResult;
+
+            EntityManager.SetComponentData(charAbility.character, predictedState);
         }
-    
-        // Manually calculate resulting velocity as characterController.velocity is linked to Time.deltaTime
-        var newPos = query.moveQueryResult;
-        var oldPos = query.moveQueryStart;
-        var velocity = (newPos - oldPos) / time.tickDuration;
-    
-        predictedState.velocity = velocity;
-        predictedState.position = query.moveQueryResult;
-        
-        EntityManager.SetComponentData(charAbility.character, predictedState);
     }
 }

@@ -60,81 +60,95 @@ public class Ability_Emote : CharBehaviorFactory
 
 
 [DisableAutoCreation]
-partial class Emote_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl, Ability_Emote.InternalState>
+partial class Emote_RequestActive : BaseComponentSystem
 {
 	public Emote_RequestActive(GameWorld world) : base(world)
 	{
-		ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
 	}
 
-	protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-		Ability_Emote.InternalState internalState)
+	protected override void OnUpdate()
 	{
-		if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-			return;
-		
-		var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-		abilityCtrl.behaviorState = command.emote != CharacterEmote.None ?  
-			AbilityControl.State.RequestActive : AbilityControl.State.Idle;
-		EntityManager.SetComponentData(entity, abilityCtrl);			
+		foreach (var (charAbilityRO, abilityCtrlRW, entity) in
+		         SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>>()
+			         .WithAll<Ability_Emote.InternalState, ServerEntity>()
+			         .WithNone<DespawningEntity>()
+			         .WithEntityAccess())
+		{
+			var charAbility = charAbilityRO.ValueRO;
+			ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+			if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+				continue;
+
+			var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+			abilityCtrl.behaviorState = command.emote != CharacterEmote.None ?
+				AbilityControl.State.RequestActive : AbilityControl.State.Idle;
+		}
 	}
 }
 
 
 [DisableAutoCreation]
-partial class Emote_Update : BaseComponentDataSystem<CharBehaviour, AbilityControl, Ability_Emote.InternalState, Ability_Emote.SerializerState>
+partial class Emote_Update : BaseComponentSystem
 {
 	public Emote_Update(GameWorld world) : base(world)
 	{
-		ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
 	}
 
-	protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-		Ability_Emote.InternalState internalState, Ability_Emote.SerializerState serializerState)
+	protected override void OnUpdate()
 	{
-		if (abilityCtrl.active == 0)
+		foreach (var (charAbilityRO, abilityCtrlRW, internalStateRW, serializerStateRW, abilityEntity) in
+				 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRW<Ability_Emote.InternalState>, RefRW<Ability_Emote.SerializerState>>()
+					 .WithAll<ServerEntity>()
+					 .WithNone<DespawningEntity>()
+					 .WithEntityAccess())
 		{
-			// If deactivate from outside we need to clean up
-			if (internalState.active == 1)
-				Deactivate(abilityEntity, charAbility, abilityCtrl, internalState, serializerState);
-			return;
-		}
+			var charAbility = charAbilityRO.ValueRO;
+			ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+			ref var internalState = ref internalStateRW.ValueRW;
+			ref var serializerState = ref serializerStateRW.ValueRW;
 
-		// Cancel if moving or requested 
-		var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-		var moving = command.moveMagnitude > 0; 
-		if( moving)
-		{
-			Deactivate(abilityEntity, charAbility, abilityCtrl, internalState, serializerState);
-			return;
-		}
+			if (abilityCtrl.active == 0)
+			{
+				// If deactivate from outside we need to clean up
+				if (internalState.active == 1)
+					Deactivate(abilityEntity, charAbility, ref abilityCtrl, ref internalState, ref serializerState);
+				continue;
+			}
 
-		if (internalState.animDone == 1)
-		{
-			Deactivate(abilityEntity, charAbility, abilityCtrl, internalState, serializerState);
-			return;
-		}
-		
-		
-		if (command.emote != CharacterEmote.None)
-		{
-			var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+			// Cancel if moving or requested 
+			var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+			var moving = command.moveMagnitude > 0; 
+			if( moving)
+			{
+				Deactivate(abilityEntity, charAbility, ref abilityCtrl, ref internalState, ref serializerState);
+				continue;
+			}
 
-			abilityCtrl.behaviorState = AbilityControl.State.Active;
-			serializerState.emote = command.emote;
-			serializerState.emoteCount = serializerState.emoteCount + 1;
-			charPredictedState.cameraProfile = CameraProfile.ThirdPerson;
-			internalState.active = 1;
+			if (internalState.animDone == 1)
+			{
+				Deactivate(abilityEntity, charAbility, ref abilityCtrl, ref internalState, ref serializerState);
+				continue;
+			}
 
-			EntityManager.SetComponentData(abilityEntity,abilityCtrl);
-			EntityManager.SetComponentData(abilityEntity,internalState);
-			EntityManager.SetComponentData(abilityEntity,serializerState);
-			EntityManager.SetComponentData(charAbility.character, charPredictedState);
+
+			if (command.emote != CharacterEmote.None)
+			{
+				var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+
+				abilityCtrl.behaviorState = AbilityControl.State.Active;
+				serializerState.emote = command.emote;
+				serializerState.emoteCount = serializerState.emoteCount + 1;
+				charPredictedState.cameraProfile = CameraProfile.ThirdPerson;
+				internalState.active = 1;
+
+				EntityManager.SetComponentData(charAbility.character, charPredictedState);
+			}
 		}
 	}
 	
-	void Deactivate(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl,
-		Ability_Emote.InternalState internalState, Ability_Emote.SerializerState serializerState)
+	void Deactivate(Entity abilityEntity, CharBehaviour charAbility, ref AbilityControl abilityCtrl,
+		ref Ability_Emote.InternalState internalState, ref Ability_Emote.SerializerState serializerState)
 	{
 		var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
 
@@ -144,9 +158,6 @@ partial class Emote_Update : BaseComponentDataSystem<CharBehaviour, AbilityContr
 		internalState.animDone = 0;
 		charPredictedState.cameraProfile = CameraProfile.FirstPerson;
 		
-		EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-		EntityManager.SetComponentData(abilityEntity,internalState);
-		EntityManager.SetComponentData(abilityEntity,serializerState);
 		EntityManager.SetComponentData(charAbility.character, charPredictedState);
 	}
 }

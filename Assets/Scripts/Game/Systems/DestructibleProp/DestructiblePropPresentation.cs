@@ -48,42 +48,39 @@ public class DestructiblePropPresentation : MonoBehaviour
 [DisableAutoCreation]
 public partial class DestructiblePropSystemClient : BaseComponentSystem
 {
-    EntityQuery Group;    
-    
-    public DestructiblePropSystemClient(GameWorld world) : base(world) {}
-
-    protected override void OnCreate()
+    public DestructiblePropSystemClient(GameWorld world) : base(world)
     {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(DestructablePropReplicatedData), typeof(DestructiblePropPresentation));
     }
 
     protected override void OnUpdate()
     {
-        var presentationArray = Group.ToComponentArray<DestructiblePropPresentation>();
-        var replicatedDataArray = Group.ToComponentDataArray<DestructablePropReplicatedData>(Allocator.TempJob);
+        // SetActive on collision/shatter objects can create/destroy GameObjectEntity entities, so iterate copies
+        var query = SystemAPI.QueryBuilder()
+            .WithAll<DestructablePropReplicatedData, DestructiblePropPresentation>().Build();
+        var entityArray = query.ToEntityArray(Allocator.Temp);
+        var replicatedDataArray = query.ToComponentDataArray<DestructablePropReplicatedData>(Allocator.Temp);
 
-        for (int i = 0; i < presentationArray.Length; i++)
+        for (var i = 0; i < entityArray.Length; i++)
         {
-            var presentation = presentationArray[i];
-            
+            var presentation = EntityManager.GetComponentObject<DestructiblePropPresentation>(entityArray[i]);
+
             if (presentation.triggered)
                 continue;
 
             var replicatedState = replicatedDataArray[i];
             if (replicatedState.destroyedTick == 0)
                 continue;
-    
+
             foreach (var renderer in presentation.geometryRoot.GetComponentsInChildren<Renderer>())
                 renderer.enabled = false;
-                
+
             presentation.triggered = true;
-            
+
             foreach (var gameObject in presentation.collision)
             {
                 gameObject.SetActive(false);
             }
-            
+
             // Trigger effect if it just happened (otherwise late joiner will se effect when connecting)
             var time  = m_world.worldTime;
             if (time.DurationSinceTick(replicatedState.destroyedTick) < presentation.triggerEffectTimeThreshold)
@@ -94,22 +91,23 @@ public partial class DestructiblePropSystemClient : BaseComponentSystem
                     center.x += UnityEngine.Random.Range(-presentation.shatterSettings.centerRnd, presentation.shatterSettings.centerRnd);
                     center.y += UnityEngine.Random.Range(-presentation.shatterSettings.centerRnd, presentation.shatterSettings.centerRnd);
                     center.z += UnityEngine.Random.Range(-presentation.shatterSettings.centerRnd, presentation.shatterSettings.centerRnd);
-                    
+
                     var rigidBody = presentation.shatterSettings.rigidBodies[j];
                     rigidBody.gameObject.SetActive(true);
                     rigidBody.AddExplosionForce(presentation.shatterSettings.explosionForce, center,
                         presentation.shatterSettings.explosionRadius, presentation.shatterSettings.upwardsModifier, presentation.shatterSettings.mode);
                 }
-    
+
                 if (presentation.destructionEffect != null)
                 {
-                    World.GetExistingSystemManaged<HandleSpatialEffectRequests>().Request(presentation.destructionEffect, 
+                    World.GetExistingSystemManaged<HandleSpatialEffectRequests>().Request(presentation.destructionEffect,
                         presentation.destructionEffectTransform.position, presentation.destructionEffectTransform.rotation);
                 }
             }
         }
 
+        entityArray.Dispose();
         replicatedDataArray.Dispose();
     }
-  
-} 
+
+}

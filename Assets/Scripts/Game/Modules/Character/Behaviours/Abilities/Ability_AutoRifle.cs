@@ -175,102 +175,116 @@ public class Ability_AutoRifle : CharBehaviorFactory
 }
 
 [DisableAutoCreation]
-partial class AutoRifle_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,Ability_AutoRifle.PredictedState,Ability_AutoRifle.Settings>
+partial class AutoRifle_RequestActive : BaseComponentSystem
 {
 	public AutoRifle_RequestActive(GameWorld world) : base(world)
 	{
-		ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
 	}
 
-	protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-		Ability_AutoRifle.PredictedState predictedState, Ability_AutoRifle.Settings settings)
+	protected override void OnUpdate()
 	{
-		if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-			return;
-		
-		var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-		var request = Ability_AutoRifle.GetPreferredState(ref predictedState, ref settings, ref command);
-		
-		abilityCtrl.behaviorState = request != Ability_AutoRifle.State.Idle ?  AbilityControl.State.RequestActive : AbilityControl.State.Idle;
-		
-		
-		EntityManager.SetComponentData(entity, abilityCtrl);			
+		foreach (var (charAbilityRO, abilityCtrlRW, predictedStateRO, settingsRO) in
+				 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRO<Ability_AutoRifle.PredictedState>, RefRO<Ability_AutoRifle.Settings>>()
+					 .WithAll<ServerEntity>()
+					 .WithNone<DespawningEntity>())
+		{
+			ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+			if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+				continue;
+
+			// Local copies: GetPreferredState takes refs
+			var predictedState = predictedStateRO.ValueRO;
+			var settings = settingsRO.ValueRO;
+			var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbilityRO.ValueRO.character).command;
+			var request = Ability_AutoRifle.GetPreferredState(ref predictedState, ref settings, ref command);
+			abilityCtrl.behaviorState = request != Ability_AutoRifle.State.Idle ? AbilityControl.State.RequestActive : AbilityControl.State.Idle;
+		}
 	}
 }
 
 [DisableAutoCreation]
-partial class AutoRifle_Update : BaseComponentDataSystem<CharBehaviour,AbilityControl,Ability_AutoRifle.PredictedState,Ability_AutoRifle.Settings>
+partial class AutoRifle_Update : BaseComponentSystem
 {
 	public AutoRifle_Update(GameWorld world) : base(world)
 	{
-		ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
 	}
 	
-	protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-		Ability_AutoRifle.PredictedState predictedState, Ability_AutoRifle.Settings settings)
+	protected override void OnUpdate()
 	{
-		// Decrease cone
-		if (predictedState.action != Ability_AutoRifle.State.Fire)
+		foreach (var (charAbilityRO, abilityCtrlRW, predictedStateRW, settingsRO, abilityEntity) in
+				 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRW<Ability_AutoRifle.PredictedState>, RefRO<Ability_AutoRifle.Settings>>()
+					 .WithAll<ServerEntity>()
+					 .WithNone<DespawningEntity>()
+					 .WithEntityAccess())
 		{
-			predictedState.COF -= settings.COFDecreaseVel * m_world.worldTime.tickDuration;
-			if (predictedState.COF < settings.minCOF)
-				predictedState.COF = settings.minCOF;
-		}
-		EntityManager.SetComponentData(abilityEntity, predictedState);
+			var charAbility = charAbilityRO.ValueRO;
+			ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+			ref var predictedState = ref predictedStateRW.ValueRW;
+			var settings = settingsRO.ValueRO;
 
-		if (abilityCtrl.active == 0)
-		{
-			return;
-		}
-		
-		var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-		
-		switch (predictedState.action)
-		{
-			case Ability_AutoRifle.State.Idle:
+			// Decrease cone
+			if (predictedState.action != Ability_AutoRifle.State.Fire)
 			{
-				var request = Ability_AutoRifle.GetPreferredState(ref predictedState, ref settings, ref command);
-				if (request == Ability_AutoRifle.State.Reload)
-				{
-					EnterReloadingPhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
-					break;
-				}
-
-				if (request == Ability_AutoRifle.State.Fire)
-				{
-					EnterFiringPhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
-					break;
-				}
-
-				break;
+				predictedState.COF -= settings.COFDecreaseVel * m_world.worldTime.tickDuration;
+				if (predictedState.COF < settings.minCOF)
+					predictedState.COF = settings.minCOF;
 			}
-			case Ability_AutoRifle.State.Fire:
+
+			if (abilityCtrl.active == 0)
 			{
-				var fireDuration = 1.0f / settings.roundsPerSecond; 
-				var phaseDuration = m_world.worldTime.DurationSinceTick(predictedState.phaseStartTick);
-				if (phaseDuration > fireDuration)
+				continue;
+			}
+
+			var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+
+			switch (predictedState.action)
+			{
+				case Ability_AutoRifle.State.Idle:
 				{
 					var request = Ability_AutoRifle.GetPreferredState(ref predictedState, ref settings, ref command);
-					if (request == Ability_AutoRifle.State.Fire && predictedState.ammoInClip > 0)
+					if (request == Ability_AutoRifle.State.Reload)
+					{
+						EnterReloadingPhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
+						break;
+					}
+
+					if (request == Ability_AutoRifle.State.Fire)
+					{
 						EnterFiringPhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
-					else
-						EnterIdlePhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
-				}
+						break;
+					}
 
-				break;
-			}
-			case Ability_AutoRifle.State.Reload:
-			{
-				var phaseDuration = m_world.worldTime.DurationSinceTick(predictedState.phaseStartTick);
-				if (phaseDuration > settings.reloadDuration)
+					break;
+				}
+				case Ability_AutoRifle.State.Fire:
 				{
-					var neededInClip = settings.clipSize - predictedState.ammoInClip;
-					predictedState.ammoInClip += neededInClip;
+					var fireDuration = 1.0f / settings.roundsPerSecond; 
+					var phaseDuration = m_world.worldTime.DurationSinceTick(predictedState.phaseStartTick);
+					if (phaseDuration > fireDuration)
+					{
+						var request = Ability_AutoRifle.GetPreferredState(ref predictedState, ref settings, ref command);
+						if (request == Ability_AutoRifle.State.Fire && predictedState.ammoInClip > 0)
+							EnterFiringPhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
+						else
+							EnterIdlePhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
+					}
 
-					EnterIdlePhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
+					break;
 				}
+				case Ability_AutoRifle.State.Reload:
+				{
+					var phaseDuration = m_world.worldTime.DurationSinceTick(predictedState.phaseStartTick);
+					if (phaseDuration > settings.reloadDuration)
+					{
+						var neededInClip = settings.clipSize - predictedState.ammoInClip;
+						predictedState.ammoInClip += neededInClip;
 
-				break;
+						EnterIdlePhase(abilityEntity, ref abilityCtrl, ref predictedState, m_world.worldTime.tick);
+					}
+
+					break;
+				}
 			}
 		}
 	}
@@ -287,8 +301,6 @@ partial class AutoRifle_Update : BaseComponentDataSystem<CharBehaviour,AbilityCo
 		predictedState.SetPhase(Ability_AutoRifle.State.Reload, tick);
 		charPredictedState.SetAction(CharacterPredictedData.Action.Reloading, tick);
 
-		EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-		EntityManager.SetComponentData(abilityEntity, predictedState);
 		EntityManager.SetComponentData(charAbility.character, charPredictedState);
 	}
 
@@ -303,8 +315,6 @@ partial class AutoRifle_Update : BaseComponentDataSystem<CharBehaviour,AbilityCo
 		predictedState.SetPhase(Ability_AutoRifle.State.Idle, tick);
 		charPredictedState.SetAction(CharacterPredictedData.Action.None, tick);
 
-		EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-		EntityManager.SetComponentData(abilityEntity, predictedState);
 		EntityManager.SetComponentData(charAbility.character, charPredictedState);
 	}
 
@@ -368,68 +378,73 @@ partial class AutoRifle_Update : BaseComponentDataSystem<CharBehaviour,AbilityCo
 			EntityManager.SetComponentData(abilityEntity,internalState);
 		}
 		
-		EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-		EntityManager.SetComponentData(abilityEntity, predictedState);
 		EntityManager.SetComponentData(charAbility.character, charPredictedState);
 	}
 }
 
 [DisableAutoCreation]
-partial class AutoRifle_HandleCollisionQuery : BaseComponentDataSystem<Ability_AutoRifle.InternalState,Ability_AutoRifle.InterpolatedState>
+partial class AutoRifle_HandleCollisionQuery : BaseComponentSystem
 {
 	public AutoRifle_HandleCollisionQuery(GameWorld world) : base(world)
 	{
-		ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
 	}
-	
-	protected override void Update(Entity abilityEntity, Ability_AutoRifle.InternalState internalState, Ability_AutoRifle.InterpolatedState interpolatedState)
+
+	protected override void OnUpdate()
 	{
-		if (internalState.rayQueryId == -1)
-			return;
-
-		Profiler.BeginSample("-get result");
 		var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
-		RaySphereQueryReciever.Query query;
-		RaySphereQueryReciever.QueryResult queryResult;
-		queryReciever.GetResult(internalState.rayQueryId, out query, out queryResult);
-		internalState.rayQueryId = -1;
-		Profiler.EndSample();
-		
-		float3 endPos;
 
-		var impact = queryResult.hit == 1;
-		if (impact)
+		foreach (var (internalStateRW, interpolatedStateRW, abilityEntity) in
+		         SystemAPI.Query<RefRW<Ability_AutoRifle.InternalState>, RefRW<Ability_AutoRifle.InterpolatedState>>()
+			         .WithAll<ServerEntity>()
+			         .WithNone<DespawningEntity>()
+			         .WithEntityAccess())
 		{
-			var hitCollisionHit = queryResult.hitCollisionOwner != Entity.Null;
-			interpolatedState.impactType = hitCollisionHit
-				? Ability_AutoRifle.ImpactType.Character
-				: Ability_AutoRifle.ImpactType.Environment;
-			endPos = queryResult.hitPoint;
-			
-			// Apply damage
-			if (hitCollisionHit)
+			ref var internalState = ref internalStateRW.ValueRW;
+			if (internalState.rayQueryId == -1)
+				continue;
+
+			Profiler.BeginSample("-get result");
+			RaySphereQueryReciever.Query query;
+			RaySphereQueryReciever.QueryResult queryResult;
+			queryReciever.GetResult(internalState.rayQueryId, out query, out queryResult);
+			internalState.rayQueryId = -1;
+			Profiler.EndSample();
+
+			ref var interpolatedState = ref interpolatedStateRW.ValueRW;
+
+			float3 endPos;
+
+			var impact = queryResult.hit == 1;
+			if (impact)
 			{
-				Profiler.BeginSample("-add damage");
-				var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);
-				var settings = EntityManager.GetComponentData<Ability_AutoRifle.Settings>(abilityEntity);
-				
-				var damageEventBuffer = EntityManager.GetBuffer<DamageEvent>(queryResult.hitCollisionOwner);
-				DamageEvent.AddEvent(damageEventBuffer, charAbility.character, settings.damage, query.direction,settings.damageImpulse);
-				
-				Profiler.EndSample();
-			}
+				var hitCollisionHit = queryResult.hitCollisionOwner != Entity.Null;
+				interpolatedState.impactType = hitCollisionHit
+					? Ability_AutoRifle.ImpactType.Character
+					: Ability_AutoRifle.ImpactType.Environment;
+				endPos = queryResult.hitPoint;
 
-			interpolatedState.impactNormal = queryResult.hitNormal;
+				// Apply damage
+				if (hitCollisionHit)
+				{
+					Profiler.BeginSample("-add damage");
+					var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);
+					var settings = EntityManager.GetComponentData<Ability_AutoRifle.Settings>(abilityEntity);
+
+					var damageEventBuffer = EntityManager.GetBuffer<DamageEvent>(queryResult.hitCollisionOwner);
+					DamageEvent.AddEvent(damageEventBuffer, charAbility.character, settings.damage, query.direction,settings.damageImpulse);
+
+					Profiler.EndSample();
+				}
+
+				interpolatedState.impactNormal = queryResult.hitNormal;
+			}
+			else
+			{
+				interpolatedState.impactType = Ability_AutoRifle.ImpactType.None;
+				endPos = query.origin + query.distance * query.direction;
+			}
+			interpolatedState.fireTick = m_world.worldTime.tick;
+			interpolatedState.fireEndPos = endPos;
 		}
-		else
-		{
-			interpolatedState.impactType = Ability_AutoRifle.ImpactType.None;
-			endPos = query.origin + query.distance * query.direction;
-		}
-		interpolatedState.fireTick = m_world.worldTime.tick;
-		interpolatedState.fireEndPos = endPos;
-		
-		EntityManager.SetComponentData(abilityEntity,internalState);
-		EntityManager.SetComponentData(abilityEntity,interpolatedState);
 	}
 }

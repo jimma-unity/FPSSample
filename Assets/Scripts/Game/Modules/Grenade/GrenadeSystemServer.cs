@@ -28,10 +28,9 @@ public struct GrenadeSpawnRequest : IComponentData
 }
 
 [DisableAutoCreation]
-public partial class HandleGrenadeRequest : BaseComponentDataSystem<GrenadeSpawnRequest>
+public partial class HandleGrenadeRequest : BaseComponentSystem
 {
     private readonly BundledResourceManager m_resourceManager;
-    private EntityCommandBuffer ecb;
 
     public HandleGrenadeRequest(GameWorld world, BundledResourceManager resourceManager) : base(world)
     {
@@ -40,25 +39,28 @@ public partial class HandleGrenadeRequest : BaseComponentDataSystem<GrenadeSpawn
 
     protected override void OnUpdate()
     {
-        ecb = new EntityCommandBuffer(Allocator.TempJob);
-        base.OnUpdate();
-        ecb.Playback(EntityManager);
-        ecb.Dispose();
-    }
+        // CreateEntity is a structural change, so iterate copies rather than a live SystemAPI.Query
+        var query = SystemAPI.QueryBuilder().WithAll<GrenadeSpawnRequest>().WithNone<DespawningEntity>().Build();
+        var requestEntities = query.ToEntityArray(Allocator.Temp);
+        var requests = query.ToComponentDataArray<GrenadeSpawnRequest>(Allocator.Temp);
 
-    protected override void Update(Entity entity, GrenadeSpawnRequest request)
-    {
-        var grenadeEntity = m_resourceManager.CreateEntity(request.assetGuid);
-        
-        var internalState = EntityManager.GetComponentData<Grenade.InternalState>(grenadeEntity);       
-        internalState.startTick = m_world.worldTime.tick;
-        internalState.owner = request.owner;
-        internalState.teamId = request.teamId;
-        internalState.velocity = request.velocity;
-        internalState.position = request.position;
-        EntityManager.SetComponentData(grenadeEntity,internalState);
-        
-        ecb.DestroyEntity(entity);
+        for (var i = 0; i < requests.Length; i++)
+        {
+            var request = requests[i];
+            var grenadeEntity = m_resourceManager.CreateEntity(request.assetGuid);
+
+            var internalState = EntityManager.GetComponentData<Grenade.InternalState>(grenadeEntity);
+            internalState.startTick = m_world.worldTime.tick;
+            internalState.owner = request.owner;
+            internalState.teamId = request.teamId;
+            internalState.velocity = request.velocity;
+            internalState.position = request.position;
+            EntityManager.SetComponentData(grenadeEntity, internalState);
+        }
+
+        EntityManager.DestroyEntity(requestEntities);
+        requestEntities.Dispose();
+        requests.Dispose();
     }
 }
 
@@ -66,80 +68,8 @@ public partial class HandleGrenadeRequest : BaseComponentDataSystem<GrenadeSpawn
 [DisableAutoCreation]
 public partial class StartGrenadeMovement : BaseComponentSystem
 {
-    EntityQuery Group;   
-    
     public StartGrenadeMovement(GameWorld world) : base(world)
-    {}
-
-    protected override void OnCreate()
     {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(Grenade.Settings),typeof(Grenade.InternalState));
-    }
-
-    protected override void OnUpdate()  
-    {
-        var time = m_world.worldTime;
-
-        // Update movements  
-        var entityArray = Group.ToEntityArray(Allocator.TempJob);      
-        var settingsArray = Group.ToComponentDataArray<Grenade.Settings>(Allocator.TempJob);
-        var internalStateArray = Group.ToComponentDataArray<Grenade.InternalState>(Allocator.TempJob);
-        for (var i = 0; i < internalStateArray.Length; i++)
-        {
-            var internalState = internalStateArray[i];
-
-            if (internalState.active == 0 || math.length(internalState.velocity) < 0.5f)
-                continue;
-
-            var entity = entityArray[i]; 
-            var settings = settingsArray[i];
-            
-            // Crate movement query
-            var startPos = internalState.position;
-            var newVelocity = internalState.velocity - new float3(0,1,0) * settings.gravity * time.tickDuration;
-            var deltaPos = newVelocity * time.tickDuration;
-
-            internalState.position = startPos + deltaPos;
-            internalState.velocity = newVelocity;
-            
-            
-            var collisionMask = ~(1U << internalState.teamId);
-           
-            // Setup new collision query
-            var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
-            internalState.rayQueryId = queryReciever.RegisterQuery(new RaySphereQueryReciever.Query()
-            {
-                hitCollisionTestTick = time.tick,
-                origin = startPos,
-                direction = math.normalize(newVelocity),
-                distance = math.length(deltaPos) + settings.collisionRadius,
-                radius = settings.proximityTriggerDist,
-                mask = collisionMask, 
-                ExcludeOwner = time.DurationSinceTick(internalState.startTick) < 0.2f ? internalState.owner : Entity.Null,
-            });
-            
-            EntityManager.SetComponentData(entity,internalState);
-        }
-
-        settingsArray.Dispose();
-        internalStateArray.Dispose();
-        entityArray.Dispose();
-    }
-}
-
-[DisableAutoCreation]
-public partial class FinalizeGrenadeMovement : BaseComponentSystem
-{
-    EntityQuery Group;   
-    
-    public FinalizeGrenadeMovement(GameWorld world) : base(world) {}
-
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(Grenade.Settings),typeof(Grenade.InternalState), 
-            typeof(Grenade.InterpolatedState));
     }
 
     protected override void OnUpdate()
@@ -147,38 +77,83 @@ public partial class FinalizeGrenadeMovement : BaseComponentSystem
         var time = m_world.worldTime;
         var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
 
-        var grenadeEntityArray = Group.ToEntityArray(Allocator.TempJob);
-        var settingsArray = Group.ToComponentDataArray<Grenade.Settings>(Allocator.TempJob);
-        var internalStateArray = Group.ToComponentDataArray<Grenade.InternalState>(Allocator.TempJob);
-        var interpolatedStateArray = Group.ToComponentDataArray<Grenade.InterpolatedState>(Allocator.TempJob);
+        // Update movements
+        foreach (var (settingsRO, internalStateRW) in
+                 SystemAPI.Query<RefRO<Grenade.Settings>, RefRW<Grenade.InternalState>>())
+        {
+            ref var internalState = ref internalStateRW.ValueRW;
+
+            if (internalState.active == 0 || math.length(internalState.velocity) < 0.5f)
+                continue;
+
+            var settings = settingsRO.ValueRO;
+
+            // Crate movement query
+            var startPos = internalState.position;
+            var newVelocity = internalState.velocity - new float3(0,1,0) * settings.gravity * time.tickDuration;
+            var deltaPos = newVelocity * time.tickDuration;
+
+            internalState.position = startPos + deltaPos;
+            internalState.velocity = newVelocity;
+
+
+            var collisionMask = ~(1U << internalState.teamId);
+
+            // Setup new collision query
+            internalState.rayQueryId = queryReciever.RegisterQuery(new RaySphereQueryReciever.Query()
+            {
+                hitCollisionTestTick = time.tick,
+                origin = startPos,
+                direction = math.normalize(newVelocity),
+                distance = math.length(deltaPos) + settings.collisionRadius,
+                radius = settings.proximityTriggerDist,
+                mask = collisionMask,
+                ExcludeOwner = time.DurationSinceTick(internalState.startTick) < 0.2f ? internalState.owner : Entity.Null,
+            });
+        }
+    }
+}
+
+[DisableAutoCreation]
+public partial class FinalizeGrenadeMovement : BaseComponentSystem
+{
+    public FinalizeGrenadeMovement(GameWorld world) : base(world)
+    {
+    }
+
+    protected override void OnUpdate()
+    {
+        var time = m_world.worldTime;
+        var queryReciever = World.GetExistingSystemManaged<RaySphereQueryReciever>();
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
 
-        for (var i = 0; i < internalStateArray.Length; i++)
+        foreach (var (settingsRO, internalStateRW, interpolatedStateRW, entity) in
+                 SystemAPI.Query<RefRO<Grenade.Settings>, RefRW<Grenade.InternalState>, RefRW<Grenade.InterpolatedState>>()
+                     .WithEntityAccess())
         {
-            var internalState = internalStateArray[i];
-            var entity = grenadeEntityArray[i];
-            
+            ref var internalState = ref internalStateRW.ValueRW;
+
             if (internalState.active == 0)
             {
-                // Keep grenades around for a short duration so shortlived grenades gets a chance to get replicated 
+                // Keep grenades around for a short duration so shortlived grenades gets a chance to get replicated
                 // and explode effect played
-                
-                if(m_world.worldTime.DurationSinceTick(internalState.explodeTick) > 1.0f)
+
+                if (m_world.worldTime.DurationSinceTick(internalState.explodeTick) > 1.0f)
                     m_world.RequestDespawn(ecb, entity);
-                
+
                 continue;
             }
 
-            var settings = settingsArray[i];
-            var interpolatedState = interpolatedStateArray[i];
-            var hitCollisionOwner = Entity.Null;            
+            var settings = settingsRO.ValueRO;
+            ref var interpolatedState = ref interpolatedStateRW.ValueRW;
+            var hitCollisionOwner = Entity.Null;
             if (internalState.rayQueryId != -1)
             {
                 RaySphereQueryReciever.Query query;
                 RaySphereQueryReciever.QueryResult queryResult;
                 queryReciever.GetResult(internalState.rayQueryId, out query, out queryResult);
                 internalState.rayQueryId = -1;
-                    
+
                 // If grenade hit something that was no hitCollision it is environment and grenade should bounce
                 if (queryResult.hit == 1 && queryResult.hitCollisionOwner == Entity.Null)
                 {
@@ -190,7 +165,7 @@ public partial class FinalizeGrenadeMovement : BaseComponentSystem
                     moveDir = Vector3.Reflect(moveDir, queryResult.hitNormal);
                     internalState.velocity = moveDir * moveVel * settings.bounciness;
 
-                    if(moveVel > 1.0f)
+                    if (moveVel > 1.0f)
                         interpolatedState.bouncetick = m_world.worldTime.tick;
                 }
 
@@ -201,13 +176,13 @@ public partial class FinalizeGrenadeMovement : BaseComponentSystem
 
                 hitCollisionOwner = queryResult.hitCollisionOwner;
             }
-            
+
             // Should we explode ?
             var timeout = time.DurationSinceTick(internalState.startTick) > settings.maxLifetime;
             if (timeout || hitCollisionOwner != Entity.Null)
             {
                 internalState.active = 0;
-                internalState.explodeTick = time.tick; 
+                internalState.explodeTick = time.tick;
                 interpolatedState.exploded = 1;
 
                 if (settings.splashDamage.radius > 0)
@@ -218,22 +193,13 @@ public partial class FinalizeGrenadeMovement : BaseComponentSystem
                         collisionMask, settings.splashDamage);
                 }
             }
-            
+
             interpolatedState.position = internalState.position;
-            
-            DebugDraw.Sphere(interpolatedState.position,settings.collisionRadius,Color.red);
-            
-            
-            EntityManager.SetComponentData(entity,internalState);
-            EntityManager.SetComponentData(entity,interpolatedState);
+
+            DebugDraw.Sphere(interpolatedState.position, settings.collisionRadius, Color.red);
         }
 
         ecb.Playback(EntityManager);
         ecb.Dispose();
-        settingsArray.Dispose();
-        internalStateArray.Dispose();
-        interpolatedStateArray.Dispose();
-        grenadeEntityArray.Dispose();
     }
-    
 }

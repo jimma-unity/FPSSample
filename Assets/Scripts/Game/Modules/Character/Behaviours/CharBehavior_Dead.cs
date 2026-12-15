@@ -24,27 +24,32 @@ public class CharBehavior_Dead : CharBehaviorFactory
 
 
 [DisableAutoCreation]
-partial class Dead_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,
-    CharBehavior_Dead.InternalState>
+partial class Dead_RequestActive : BaseComponentSystem
 {
     public Dead_RequestActive(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
-    protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        CharBehavior_Dead.InternalState internalState)
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-            return;
-
-        if (abilityCtrl.active == 0)
+        foreach (var (charAbilityRO, abilityCtrlRW) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>>()
+                     .WithAll<CharBehavior_Dead.InternalState, ServerEntity>()
+                     .WithNone<DespawningEntity>())
         {
-            var healthState = EntityManager.GetComponentData<HealthStateData>(charAbility.character);
-            if (healthState.health <= 0)
+            var charAbility = charAbilityRO.ValueRO;
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+            if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+                continue;
+
+            if (abilityCtrl.active == 0)
             {
-                abilityCtrl.behaviorState = AbilityControl.State.RequestActive;
-                EntityManager.SetComponentData(entity, abilityCtrl);			
+                var healthState = EntityManager.GetComponentData<HealthStateData>(charAbility.character);
+                if (healthState.health <= 0)
+                {
+                    abilityCtrl.behaviorState = AbilityControl.State.RequestActive;
+                }
             }
         }
     }
@@ -52,27 +57,33 @@ partial class Dead_RequestActive : BaseComponentDataSystem<CharBehaviour,Ability
 
 
 [DisableAutoCreation]
-partial class Dead_Update : BaseComponentDataSystem<CharBehaviour, AbilityControl, CharBehavior_Dead.InternalState>
+partial class Dead_Update : BaseComponentSystem
 {
     public Dead_Update(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
-    protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        CharBehavior_Dead.InternalState internalState)
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.active == 0)
-            return;
-
-        if (abilityCtrl.behaviorState != AbilityControl.State.Active)
+        foreach (var (charAbilityRO, abilityCtrlRW) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>>()
+                     .WithAll<CharBehavior_Dead.InternalState, ServerEntity>()
+                     .WithNone<DespawningEntity>())
         {
-            abilityCtrl.behaviorState = AbilityControl.State.Active;
-            EntityManager.SetComponentData(abilityEntity,abilityCtrl);
+            var charAbility = charAbilityRO.ValueRO;
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
 
-            var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-            charPredictedState.cameraProfile = CameraProfile.ThirdPerson;
-            EntityManager.SetComponentData(charAbility.character, charPredictedState);
+            if (abilityCtrl.active == 0)
+                continue;
+
+            if (abilityCtrl.behaviorState != AbilityControl.State.Active)
+            {
+                abilityCtrl.behaviorState = AbilityControl.State.Active;
+
+                var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+                charPredictedState.cameraProfile = CameraProfile.ThirdPerson;
+                EntityManager.SetComponentData(charAbility.character, charPredictedState);
+            }
         }
     }
 }

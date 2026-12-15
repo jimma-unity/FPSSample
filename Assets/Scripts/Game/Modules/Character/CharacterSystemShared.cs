@@ -158,27 +158,35 @@ public partial class HandleCharacterDespawn : DeinitializeComponentSystem<Charac
 
 
 [DisableAutoCreation]
-public partial class UpdateTeleportation : BaseComponentSystem<Character>
+public partial class UpdateTeleportation : BaseComponentSystem
 {
     public UpdateTeleportation(GameWorld gameWorld) : base(gameWorld)
-    {}
-
-    protected override void Update(Entity entity, Character character)
     {
-        if (character.m_TeleportPending)
+    }
+
+    protected override void OnUpdate()
+    {
+        foreach (var (predictedStateRW, userCommandRW, entity) in
+                 SystemAPI.Query<RefRW<CharacterPredictedData>, RefRW<UserCommandComponentData>>()
+                     .WithAll<Character>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            character.m_TeleportPending = false;
+            var character = EntityManager.GetComponentObject<Character>(entity);
 
-            var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(entity);
-            predictedState.position = character.m_TeleportToPosition;
-            predictedState.velocity = character.m_TeleportToRotation * Vector3.forward * predictedState.velocity.magnitude;
-            EntityManager.SetComponentData(entity, predictedState);
-            
-//            character.transform.position = character.m_TeleportToPosition;
+            if (character.m_TeleportPending)
+            {
+                character.m_TeleportPending = false;
 
-            var userCommandComponent = EntityManager.GetComponentData<UserCommandComponentData>(entity);
-            userCommandComponent.ResetCommand(m_world.worldTime.tick, character.m_TeleportToRotation.eulerAngles.y, 90); 
-            EntityManager.SetComponentData(entity,userCommandComponent);
+                ref var predictedState = ref predictedStateRW.ValueRW;
+                predictedState.position = character.m_TeleportToPosition;
+                predictedState.velocity = character.m_TeleportToRotation * Vector3.forward * predictedState.velocity.magnitude;
+
+//                character.transform.position = character.m_TeleportToPosition;
+
+                ref var userCommandComponent = ref userCommandRW.ValueRW;
+                userCommandComponent.ResetCommand(m_world.worldTime.tick, character.m_TeleportToRotation.eulerAngles.y, 90);
+            }
         }
     }
 }
@@ -186,37 +194,23 @@ public partial class UpdateTeleportation : BaseComponentSystem<Character>
 [DisableAutoCreation]
 public partial class UpdateCharPresentationState : BaseComponentSystem
 {
-    EntityQuery Group;
     const float k_StopMovePenalty = 0.075f;
-        
-    public UpdateCharPresentationState(GameWorld gameWorld) : base(gameWorld)
-    {}
-    
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(ServerEntity), typeof(Character), typeof(CharacterPredictedData), typeof(CharacterInterpolatedData),
-            typeof(UserCommandComponentData));
-    }
 
+    public UpdateCharPresentationState(GameWorld gameWorld) : base(gameWorld) {}
 
     protected override void OnUpdate()
     {
-        var entityArray = Group.ToEntityArray(Allocator.TempJob);
-        var characterArray = Group.ToComponentArray<Character>();
-        var charPredictedStateArray = Group.ToComponentDataArray<CharacterPredictedData>(Allocator.TempJob);
-        var charAnimStateArray = Group.ToComponentDataArray<CharacterInterpolatedData>(Allocator.TempJob);
-        var userCommandArray = Group.ToComponentDataArray<UserCommandComponentData>(Allocator.TempJob);
-
         var deltaTime = m_world.frameDuration;
-        for (var i = 0; i < charPredictedStateArray.Length; i++)
+
+        foreach (var (charPredictedStateRO, animStateRO, userCommandRO, entity) in
+                 SystemAPI.Query<RefRO<CharacterPredictedData>, RefRO<CharacterInterpolatedData>, RefRO<UserCommandComponentData>>()
+                     .WithAll<ServerEntity, Character>()
+                     .WithEntityAccess())
         {
-            var entity = entityArray[i];
-            var character = characterArray[i];
-            var charPredictedState = charPredictedStateArray[i];
-            var animState = charAnimStateArray[i];
-            var userCommand = userCommandArray[i].command;
-            
+            var charPredictedState = charPredictedStateRO.ValueRO;
+            var animState = animStateRO.ValueRO;
+            var userCommand = userCommandRO.ValueRO.command;
+
             // TODO: Move this into the network
             animState.position = charPredictedState.position;
             animState.charLocoTick = charPredictedState.locoStartTick;
@@ -226,12 +220,12 @@ public partial class UpdateCharPresentationState : BaseComponentSystem
             animState.aimYaw = userCommand.lookYaw;
             animState.aimPitch = userCommand.lookPitch;
             animState.previousCharLocoState = animState.charLocoState;
-            
+
             // Add small buffer between GroundMove and Stand, to reduce animation noise when there are gaps in between
             // input keypresses
-            if (charPredictedState.locoState == CharacterPredictedData.LocoState.Stand 
-                && animState.charLocoState == CharacterPredictedData.LocoState.GroundMove 
-                && m_world.worldTime.DurationSinceTick(animState.lastGroundMoveTick) < k_StopMovePenalty) 
+            if (charPredictedState.locoState == CharacterPredictedData.LocoState.Stand
+                && animState.charLocoState == CharacterPredictedData.LocoState.GroundMove
+                && m_world.worldTime.DurationSinceTick(animState.lastGroundMoveTick) < k_StopMovePenalty)
             {
                 animState.charLocoState = CharacterPredictedData.LocoState.GroundMove;
             }
@@ -239,26 +233,27 @@ public partial class UpdateCharPresentationState : BaseComponentSystem
             {
                 animState.charLocoState = charPredictedState.locoState;
             }
-            
+
             var groundMoveVec = Vector3.ProjectOnPlane(charPredictedState.velocity, Vector3.up);
             animState.moveYaw = Vector3.Angle(Vector3.forward, groundMoveVec);
             var cross = Vector3.Cross(Vector3.forward, groundMoveVec);
             if (cross.y < 0)
                 animState.moveYaw = 360 - animState.moveYaw;
-            
+
             animState.damageTick = charPredictedState.damageTick;
             var damageDirOnPlane = Vector3.ProjectOnPlane(charPredictedState.damageDirection, Vector3.up);
             animState.damageDirection = Vector3.SignedAngle(Vector3.forward, damageDirOnPlane, Vector3.up);
 
-            
-            // Set anim state before anim state ctrl is running 
+
+            // Set anim state before anim state ctrl is running
             EntityManager.SetComponentData(entity, animState);
 
-            // TODO (mogensh) perhaps we should not call presentation, but make system that updates presentation (and reads anim state) 
+            // TODO (mogensh) perhaps we should not call presentation, but make system that updates presentation (and reads anim state)
             // Update presentationstate animstatecontroller
-            var animStateCtrl = EntityManager.GetComponentObject<AnimStateController>(character.presentation);    
+            var character = EntityManager.GetComponentObject<Character>(entity);
+            var animStateCtrl = EntityManager.GetComponentObject<AnimStateController>(character.presentation);
             animStateCtrl.UpdatePresentationState(m_world.worldTime, deltaTime);
-            
+
             if (charPredictedState.locoState == CharacterPredictedData.LocoState.GroundMove)
             {
                 animState = EntityManager.GetComponentData<CharacterInterpolatedData>(entity);
@@ -266,11 +261,6 @@ public partial class UpdateCharPresentationState : BaseComponentSystem
                 EntityManager.SetComponentData(entity, animState);
             }
         }
-
-        charPredictedStateArray.Dispose();
-        charAnimStateArray.Dispose();
-        userCommandArray.Dispose();
-        entityArray.Dispose();
     }
 }
 

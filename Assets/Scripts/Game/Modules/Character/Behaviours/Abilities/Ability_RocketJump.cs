@@ -120,115 +120,117 @@ public class Ability_RocketJump : CharBehaviorFactory
 
 
 [DisableAutoCreation]
-partial class RocketJump_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,
-    Ability_RocketJump.PredictedState,Ability_RocketJump.Settings>
+partial class RocketJump_RequestActive : BaseComponentSystem
 {
     public RocketJump_RequestActive(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
-    protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        Ability_RocketJump.PredictedState predictedState, Ability_RocketJump.Settings settings)
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-            return;
-		
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-        abilityCtrl.behaviorState = command.buttons.IsSet(settings.activateButton) ?  
-            AbilityControl.State.RequestActive : AbilityControl.State.Idle;
-        EntityManager.SetComponentData(entity, abilityCtrl);			
+        foreach (var (charAbilityRO, abilityCtrlRW, settingsRO) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRO<Ability_RocketJump.Settings>>()
+                     .WithAll<Ability_RocketJump.PredictedState, ServerEntity>()
+                     .WithNone<DespawningEntity>())
+        {
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+            if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+                continue;
+
+            var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbilityRO.ValueRO.character).command;
+            abilityCtrl.behaviorState = command.buttons.IsSet(settingsRO.ValueRO.activateButton) ?
+                AbilityControl.State.RequestActive : AbilityControl.State.Idle;
+        }
     }
 }
 
 
 [DisableAutoCreation]
-partial class RocketJump_Update : BaseComponentDataSystem<CharBehaviour,AbilityControl, Ability_RocketJump.PredictedState, 
-    Ability_RocketJump.InterpolatedState, Ability_RocketJump.Settings>
+partial class RocketJump_Update : BaseComponentSystem
 {
     public RocketJump_Update(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
-    
-    protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        Ability_RocketJump.PredictedState predictedState, Ability_RocketJump.InterpolatedState interpolatedState, 
-        Ability_RocketJump.Settings settings)
+
+    protected override void OnUpdate()
     {
         var time = m_world.worldTime;
 
-        if (abilityCtrl.active == 0)
+        foreach (var (charAbilityRO, abilityCtrlRW, predictedStateRW, interpolatedStateRW, settingsRO, abilityEntity) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRW<Ability_RocketJump.PredictedState>,
+                         RefRW<Ability_RocketJump.InterpolatedState>, RefRO<Ability_RocketJump.Settings>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            if(predictedState.phase != Ability_RocketJump.Phase.Idle)
-                predictedState.SetPhase(Ability_RocketJump.Phase.Idle, time.tick);
-            EntityManager.SetComponentData(abilityEntity, predictedState);
-            return;
-        }
-            
-        switch (predictedState.phase)
-        {
-            case Ability_RocketJump.Phase.Idle:
-                {
-                    abilityCtrl.behaviorState = AbilityControl.State.Active;
-                    predictedState.SetPhase(Ability_RocketJump.Phase.Launch, time.tick);
-                    interpolatedState.phase = Ability_RocketJump.Phase.Launch;
-                    
-                    var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-                    
-                    var moveYawRotation = Quaternion.Euler(0, command.lookYaw, 0);
-                    var forward = moveYawRotation * Vector3.forward;
-                    predictedState.groundDir = forward;
-                    
-                    
-                    
-                    var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-                    charPredictedState.locoState = CharacterPredictedData.LocoState.InAir;
-                    charPredictedState.locoStartTick = time.tick;
-                    EntityManager.SetComponentData(charAbility.character, charPredictedState);
-                    
-                    EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-                    EntityManager.SetComponentData(abilityEntity, predictedState);
-                    EntityManager.SetComponentData(abilityEntity, interpolatedState);
+            var charAbility = charAbilityRO.ValueRO;
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+            ref var predictedState = ref predictedStateRW.ValueRW;
+            ref var interpolatedState = ref interpolatedStateRW.ValueRW;
+            var settings = settingsRO.ValueRO;
 
-                    break;
-                }
-            case Ability_RocketJump.Phase.Launch:
-                {
-                    var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
-                    if (phaseDuration >= settings.launchDuration)
+            if (abilityCtrl.active == 0)
+            {
+                if (predictedState.phase != Ability_RocketJump.Phase.Idle)
+                    predictedState.SetPhase(Ability_RocketJump.Phase.Idle, time.tick);
+                continue;
+            }
+
+            switch (predictedState.phase)
+            {
+                case Ability_RocketJump.Phase.Idle:
                     {
-                        predictedState.SetPhase(Ability_RocketJump.Phase.Idle, time.tick);
-                        interpolatedState.phase = Ability_RocketJump.Phase.Idle;
-                        abilityCtrl.behaviorState = AbilityControl.State.Idle;
+                        abilityCtrl.behaviorState = AbilityControl.State.Active;
+                        predictedState.SetPhase(Ability_RocketJump.Phase.Launch, time.tick);
+                        interpolatedState.phase = Ability_RocketJump.Phase.Launch;
 
-                        
-                        EntityManager.SetComponentData(abilityEntity,interpolatedState);
-                        EntityManager.SetComponentData(abilityEntity, predictedState);
-                        EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-                        
+                        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+
+                        var moveYawRotation = Quaternion.Euler(0, command.lookYaw, 0);
+                        var forward = moveYawRotation * Vector3.forward;
+                        predictedState.groundDir = forward;
+
+                        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+                        charPredictedState.locoState = CharacterPredictedData.LocoState.InAir;
+                        charPredictedState.locoStartTick = time.tick;
+                        EntityManager.SetComponentData(charAbility.character, charPredictedState);
+
                         break;
                     }
+                case Ability_RocketJump.Phase.Launch:
+                    {
+                        var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
+                        if (phaseDuration >= settings.launchDuration)
+                        {
+                            predictedState.SetPhase(Ability_RocketJump.Phase.Idle, time.tick);
+                            interpolatedState.phase = Ability_RocketJump.Phase.Idle;
+                            abilityCtrl.behaviorState = AbilityControl.State.Idle;
 
-                    var deltaAngle = settings.launchEndAngle - settings.launchStartAngle;
+                            break;
+                        }
 
-                    var fraction = phaseDuration/settings.launchDuration;
-                    var angle = settings.launchStartAngle + deltaAngle*fraction;
-                    
-                    var left = math.cross(predictedState.groundDir, new float3(0, 1, 0));
+                        var deltaAngle = settings.launchEndAngle - settings.launchStartAngle;
 
-                    var rot = Quaternion.AngleAxis(angle, left);
-                    var dir = rot * predictedState.groundDir;
+                        var fraction = phaseDuration/settings.launchDuration;
+                        var angle = settings.launchStartAngle + deltaAngle*fraction;
 
-                    var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-                    
-                    var velocity = dir * settings.launchSpeed;
-                    charPredictedState.velocity = velocity;
-                    charPredictedState.position = charPredictedState.position + time.tickDuration*velocity;
-        
-                    EntityManager.SetComponentData(charAbility.character, charPredictedState);
-                    
-                    break;
-                }
+                        var left = math.cross(predictedState.groundDir, new float3(0, 1, 0));
+
+                        var rot = Quaternion.AngleAxis(angle, left);
+                        var dir = rot * predictedState.groundDir;
+
+                        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
+
+                        var velocity = dir * settings.launchSpeed;
+                        charPredictedState.velocity = velocity;
+                        charPredictedState.position = charPredictedState.position + time.tickDuration*velocity;
+
+                        EntityManager.SetComponentData(charAbility.character, charPredictedState);
+
+                        break;
+                    }
+            }
         }
     }
 }

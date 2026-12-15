@@ -149,157 +149,160 @@ public class Ability_Chaingun : CharBehaviorFactory
 }
 
 [DisableAutoCreation]
-partial class Chaingun_RequestActive : BaseComponentDataSystem<CharBehaviour,AbilityControl,Ability_Chaingun.PredictedState,Ability_Chaingun.Settings>
+partial class Chaingun_RequestActive : BaseComponentSystem
 {
     public Chaingun_RequestActive(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
 
-    protected override void Update(Entity entity, CharBehaviour charAbility, AbilityControl abilityCtrl, 
-        Ability_Chaingun.PredictedState predictedState, Ability_Chaingun.Settings settings)
+    protected override void OnUpdate()
     {
-        if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
-            return;
-        
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-        var request = Ability_Chaingun.GetPreferredState(ref predictedState, ref settings, ref command);
-        abilityCtrl.behaviorState = request != Ability_Chaingun.State.Idle ?  AbilityControl.State.RequestActive : AbilityControl.State.Idle;
-        EntityManager.SetComponentData(entity, abilityCtrl);			
+        foreach (var (charAbilityRO, abilityCtrlRW, predictedStateRO, settingsRO) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRO<Ability_Chaingun.PredictedState>, RefRO<Ability_Chaingun.Settings>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>())
+        {
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+
+            if (abilityCtrl.behaviorState == AbilityControl.State.Active || abilityCtrl.behaviorState == AbilityControl.State.Cooldown)
+                continue;
+
+            // Local copies: GetPreferredState takes refs
+            var predictedState = predictedStateRO.ValueRO;
+            var settings = settingsRO.ValueRO;
+            var command = SystemAPI.GetComponent<UserCommandComponentData>(charAbilityRO.ValueRO.character).command;
+            var request = Ability_Chaingun.GetPreferredState(ref predictedState, ref settings, ref command);
+            abilityCtrl.behaviorState = request != Ability_Chaingun.State.Idle ? AbilityControl.State.RequestActive : AbilityControl.State.Idle;
+        }
     }
 }
 
 
 [DisableAutoCreation]
-partial class Chaingun_Update : BaseComponentDataSystem<CharBehaviour, AbilityControl,Ability_Chaingun.PredictedState,Ability_Chaingun.Settings>
+partial class Chaingun_Update : BaseComponentSystem
 {
     private EntityCommandBuffer ecb;
     
     public Chaingun_Update(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
     
     protected override void OnUpdate()
     {
         ecb = new EntityCommandBuffer(Allocator.TempJob);
-        base.OnUpdate();
+        
+        foreach (var (charAbilityRO, abilityCtrlRW, predictedStateRW, settingsRO, abilityEntity) in
+                 SystemAPI.Query<RefRO<CharBehaviour>, RefRW<AbilityControl>, RefRW<Ability_Chaingun.PredictedState>, RefRO<Ability_Chaingun.Settings>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
+        {
+            var charAbility = charAbilityRO.ValueRO;
+            ref var abilityCtrl = ref abilityCtrlRW.ValueRW;
+            ref var predictedState = ref predictedStateRW.ValueRW;
+            var settings = settingsRO.ValueRO;
+
+            var time = m_world.worldTime;
+
+            // Adjust fire rate
+            if (predictedState.state == Ability_Chaingun.State.Fire)
+            {
+                predictedState.fireRate += settings.fireRateAcceleration * time.tickDuration;
+            }
+            else
+                predictedState.fireRate -= settings.fireRateAcceleration * time.tickDuration;
+            predictedState.fireRate = Mathf.Clamp(predictedState.fireRate, settings.minFireRate, settings.maxFireRate);
+
+            if (abilityCtrl.active == 0)
+            {
+                continue;
+            }
+
+            var command = SystemAPI.GetComponent<UserCommandComponentData>(charAbility.character).command;
+            var request = Ability_Chaingun.GetPreferredState(ref predictedState, ref settings, ref command);
+
+            switch (predictedState.state)
+            {
+                case Ability_Chaingun.State.Idle:
+                    {
+                        if (request == Ability_Chaingun.State.Reload)
+                        {
+                            EnterReloadingPhase(charAbility.character, ref abilityCtrl, ref predictedState, time.tick);
+                            break;
+                        }
+
+                        if (request == Ability_Chaingun.State.Fire)
+                        {
+                            EnterFiringPhase(abilityEntity, charAbility.character, ref abilityCtrl, ref predictedState, ref settings, time.tick);
+                            break;
+                        }
+                        break;
+                    }
+                case Ability_Chaingun.State.Fire:
+                    {
+                        var fireDuration = 1.0f / predictedState.fireRate;
+                        var phaseDuration = time.DurationSinceTick(predictedState.actionStartTick);
+                        if (phaseDuration > fireDuration)
+                        {
+                            if (request == Ability_Chaingun.State.Fire && predictedState.ammoInClip > 0)
+                                EnterFiringPhase(abilityEntity, charAbility.character, ref abilityCtrl, ref predictedState, ref settings, time.tick);
+                            else
+                                EnterIdlePhase(charAbility.character, ref abilityCtrl, ref predictedState, time.tick);
+
+                            break;
+                        }
+                        break;
+                    }
+                case Ability_Chaingun.State.Reload:
+                    {
+                        var phaseDuration = time.DurationSinceTick(predictedState.actionStartTick);
+                        if (phaseDuration > settings.reloadDuration)
+                        {
+                            var neededInClip = settings.clipSize - predictedState.ammoInClip;
+                            predictedState.ammoInClip += neededInClip;
+
+                            EnterIdlePhase(charAbility.character, ref abilityCtrl, ref predictedState, time.tick);
+                            break;
+                        }
+                        break;
+                    }
+            }
+        }
+
         ecb.Playback(EntityManager);
         ecb.Dispose();
     }
     
-    protected override void Update(Entity abilityEntity, CharBehaviour charAbility, AbilityControl abilityCtrl, Ability_Chaingun.PredictedState predictedState, Ability_Chaingun.Settings settings)
-    {
-        var time = m_world.worldTime;
-
-        // Adjust fire rate
-        if (predictedState.state == Ability_Chaingun.State.Fire)
-        {
-            predictedState.fireRate += settings.fireRateAcceleration * time.tickDuration;
-        }
-        else
-            predictedState.fireRate -= settings.fireRateAcceleration * time.tickDuration;
-        predictedState.fireRate = Mathf.Clamp(predictedState.fireRate, settings.minFireRate, settings.maxFireRate);
-        EntityManager.SetComponentData(abilityEntity, predictedState);
-
-        if (abilityCtrl.active == 0)
-        {
-            return;
-        }
-            
-        var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
-        var request = Ability_Chaingun.GetPreferredState(ref predictedState, ref settings, ref command);
-
-        switch (predictedState.state)
-        {
-            case Ability_Chaingun.State.Idle:
-                {
-                    if (request == Ability_Chaingun.State.Reload)
-                    {
-                        EnterReloadingPhase(abilityEntity, ref abilityCtrl, ref predictedState, time.tick);
-                        break;
-                    }
-
-                    if (request == Ability_Chaingun.State.Fire)
-                    {
-                        EnterFiringPhase(abilityEntity, ref abilityCtrl, ref predictedState, ref settings, time.tick);
-                        break;
-                    }
-                    break;
-                }
-            case Ability_Chaingun.State.Fire:
-                {
-                    var fireDuration = 1.0f / predictedState.fireRate;
-                    var phaseDuration = time.DurationSinceTick(predictedState.actionStartTick);
-                    if (phaseDuration > fireDuration)
-                    {
-                        if (request == Ability_Chaingun.State.Fire && predictedState.ammoInClip > 0)
-                            EnterFiringPhase(abilityEntity, ref abilityCtrl, ref predictedState, ref settings, time.tick);
-                        else
-                            EnterIdlePhase(abilityEntity, ref abilityCtrl, ref predictedState, time.tick);
-                        
-                        break;
-                    }
-                    break;
-                }
-            case Ability_Chaingun.State.Reload:
-                {
-                    var phaseDuration = time.DurationSinceTick(predictedState.actionStartTick);
-                    if (phaseDuration > settings.reloadDuration)
-                    {
-                        var neededInClip = settings.clipSize - predictedState.ammoInClip;
-                        predictedState.ammoInClip += neededInClip;
-
-                        EnterIdlePhase(abilityEntity, ref abilityCtrl, ref predictedState, time.tick);
-                        break;
-                    }
-                    break;
-                }
-        }
-    }
-    
-    void EnterReloadingPhase(Entity abilityEntity, ref AbilityControl abilityCtrl, 
+    void EnterReloadingPhase(Entity characterEntity, ref AbilityControl abilityCtrl, 
         ref Ability_Chaingun.PredictedState predictedState, int tick)
     {
 //        GameDebug.Log("Chaingun.EnterReloadingPhase");
 
-        var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);
-        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-
         abilityCtrl.behaviorState = AbilityControl.State.Active;
         predictedState.SetPhase(Ability_Chaingun.State.Reload, tick);
-        charPredictedState.SetAction(CharacterPredictedData.Action.Reloading, tick);
-        
-        EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-        EntityManager.SetComponentData(abilityEntity, predictedState);
-        EntityManager.SetComponentData(charAbility.character, charPredictedState);
+        SystemAPI.GetComponentRW<CharacterPredictedData>(characterEntity).ValueRW
+            .SetAction(CharacterPredictedData.Action.Reloading, tick);
     }
 
-    void EnterIdlePhase(Entity abilityEntity, ref AbilityControl abilityCtrl, 
+    void EnterIdlePhase(Entity characterEntity, ref AbilityControl abilityCtrl, 
         ref Ability_Chaingun.PredictedState predictedState, int tick)
     {
 //        GameDebug.Log("Chaingun.EnterIdlePhase");
-        
-        var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);
-        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-        
+
         abilityCtrl.behaviorState = AbilityControl.State.Idle;
         predictedState.SetPhase(Ability_Chaingun.State.Idle, tick);
-        charPredictedState.SetAction(CharacterPredictedData.Action.None, tick);
-        
-        EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-        EntityManager.SetComponentData(abilityEntity, predictedState);
-        EntityManager.SetComponentData(charAbility.character, charPredictedState);
+        SystemAPI.GetComponentRW<CharacterPredictedData>(characterEntity).ValueRW
+            .SetAction(CharacterPredictedData.Action.None, tick);
     }
 
-    void EnterFiringPhase(Entity abilityEntity, ref AbilityControl abilityCtrl
+    void EnterFiringPhase(Entity abilityEntity, Entity characterEntity, ref AbilityControl abilityCtrl
         , ref Ability_Chaingun.PredictedState predictedState, ref Ability_Chaingun.Settings settings, int tick)
     {
 //        GameDebug.Log("Chaingun.EnterFiringPhase");
 
-        var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);
-        var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-        var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+        var charPredictedStateRW = SystemAPI.GetComponentRW<CharacterPredictedData>(characterEntity);
+        ref var charPredictedState = ref charPredictedStateRW.ValueRW;
+        var character = EntityManager.GetComponentObject<Character>(characterEntity);
 
         abilityCtrl.behaviorState = AbilityControl.State.Active;
         predictedState.SetPhase(Ability_Chaingun.State.Fire, tick);
@@ -307,29 +310,20 @@ partial class Chaingun_Update : BaseComponentDataSystem<CharBehaviour, AbilityCo
         charPredictedState.SetAction(CharacterPredictedData.Action.PrimaryFire, tick);
 
         // Only fire shot once for each tick (so it does not fire again when re-predicting)
-        var localState = EntityManager.GetComponentData<Ability_Chaingun.LocalState>(abilityEntity);
-        if (tick > localState.lastFireTick)
+        var localStateRW = SystemAPI.GetComponentRW<Ability_Chaingun.LocalState>(abilityEntity);
+        if (tick > localStateRW.ValueRO.lastFireTick)
         {
-            localState.lastFireTick = tick;
+            localStateRW.ValueRW.lastFireTick = tick;
 
-            var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
+            var command = SystemAPI.GetComponent<UserCommandComponentData>(characterEntity).command;
             var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight; 
             var endPos = eyePos + command.lookDir * settings.projectileRange;
 
             //GameDebug.Log("Request Projectile. Tick:" + tick);
             ProjectileRequest.Create(ecb, tick, tick - command.renderTick,
-                settings.projectileAssetGuid, charAbility.character, character.teamId, eyePos, endPos);
+                settings.projectileAssetGuid, characterEntity, character.teamId, eyePos, endPos);
 
-            // 
-            var interpolatedState = EntityManager.GetComponentData<Ability_Chaingun.InterpolatedState>(abilityEntity);
-            interpolatedState.fireTick = tick;
-            
-            EntityManager.SetComponentData(abilityEntity,interpolatedState);
-            EntityManager.SetComponentData(abilityEntity,localState);
+            SystemAPI.GetComponentRW<Ability_Chaingun.InterpolatedState>(abilityEntity).ValueRW.fireTick = tick;
         }
-        
-        EntityManager.SetComponentData(abilityEntity, abilityCtrl);
-        EntityManager.SetComponentData(abilityEntity, predictedState);
-        EntityManager.SetComponentData(charAbility.character, charPredictedState);
     }
 }

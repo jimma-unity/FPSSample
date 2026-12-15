@@ -144,112 +144,117 @@ public class DefaultCharBehaviourControllerEditor : ReplicatedEntityFactoryEdito
 #endif
 
 [DisableAutoCreation]
-partial class DefaultBehaviourController_Update : BaseComponentDataSystem<AbilityCollection.InternalState>
+partial class DefaultBehaviourController_Update : BaseComponentSystem
 {
     public DefaultBehaviourController_Update(GameWorld world) : base(world)
     {
-        ExtraComponentRequirements = new ComponentType[] { typeof(ServerEntity) } ;
     }
-	
-    protected override void Update(Entity entity, AbilityCollection.InternalState internalState)
+
+    protected override void OnUpdate()
     {
-
-        var abilityEntries = EntityManager.GetBuffer<AbilityCollection.AbilityEntry>(entity);
-        
-        // Check for abilities done
-        for (int i = 0; i < abilityEntries.Length; i++)
+        foreach (var (_, entity) in
+                 SystemAPI.Query<RefRO<AbilityCollection.InternalState>>()
+                     .WithAll<ServerEntity>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            var ability = abilityEntries[i].ability;
-            var abilityCtrl = EntityManager.GetComponentData<AbilityControl>(ability);
-            if (abilityCtrl.active == 1 && abilityCtrl.behaviorState != AbilityControl.State.Active)
+            var abilityEntries = EntityManager.GetBuffer<AbilityCollection.AbilityEntry>(entity);
+
+            // Check for abilities done
+            for (int i = 0; i < abilityEntries.Length; i++)
             {
-//                GameDebug.Log("Behavior done:" + ability);
-                Deactivate(ability);
-            }
-        }
-
-        // Get active abilties
-        uint activeAbilityFlags = 0;
-        for (int i = 0; i < abilityEntries.Length; i++)
-        {
-            var ability = abilityEntries[i].ability;
-            var abilityCtrl = EntityManager.GetComponentData<AbilityControl>(ability);
-
-            if (abilityCtrl.active == 1)
-                activeAbilityFlags |= 1U << i;
-        }
-        
-        // Check for ability activate
-        for (int i = 0; i < abilityEntries.Length; i++)
-        {
-            var abilityEntry = abilityEntries[i];
-            
-            var abilityCtrl = EntityManager.GetComponentData<AbilityControl>(abilityEntry.ability);
-            if (abilityCtrl.active == 1)
-                continue;
-
-            if (abilityCtrl.behaviorState != AbilityControl.State.RequestActive)
-                continue;
-            
-//            if(DefaultCharBehaviourController.ShowInfo.IntValue > 0)
-//                GameDebug.Log("AttempActivate:" + ability);
-
-
-            var canNotRunWith = activeAbilityFlags & ~abilityEntries[i].canRunWith;
-            if (activeAbilityFlags == 0 || canNotRunWith == 0)
-            {
-                Activate(abilityEntry.ability);
-                continue;
-            }
-
-            var canActivate = true;
-            for (int j = 0; j < abilityEntries.Length; j++)
-            {
-                var flag = 1U << j;
-                var blocking = (canNotRunWith & flag) > 0;
-                if (blocking)
+                var ability = abilityEntries[i].ability;
+                var abilityCtrl = EntityManager.GetComponentData<AbilityControl>(ability);
+                if (abilityCtrl.active == 1 && abilityCtrl.behaviorState != AbilityControl.State.Active)
                 {
-                    var canInterrupt = (abilityEntry.canInterrupt & flag) > 0;
-                    if (canInterrupt)
-                    {
-                        Deactivate(abilityEntries[j].ability);
-                    }
-                    else
-                    {
-                        RequestDeactivate(abilityEntries[j].ability);
-                        canActivate = false;
-                    }
+//                    GameDebug.Log("Behavior done:" + ability);
+                    Deactivate(ability);
                 }
             }
 
-            if (canActivate)
-            {
-                Activate(abilityEntry.ability);
-            }
-        }
-        
-        
-
-        if(AbilityCollection.ShowInfo.IntValue > 0)
-        {
-            int x = 1;
-            int y = 2;
-            DebugOverlay.Write(x, y++, "Ability controller");
-            
+            // Get active abilties
+            uint activeAbilityFlags = 0;
             for (int i = 0; i < abilityEntries.Length; i++)
             {
                 var ability = abilityEntries[i].ability;
                 var abilityCtrl = EntityManager.GetComponentData<AbilityControl>(ability);
 
-                DebugOverlay.Write(x, y++, " " + ability);
-                DebugOverlay.Write(x, y++, "   active:" + abilityCtrl.active);
-                DebugOverlay.Write(x, y++, "   request deactivate:" + abilityCtrl.requestDeactivate);
-                DebugOverlay.Write(x, y++, "   state:" + abilityCtrl.behaviorState);
+                if (abilityCtrl.active == 1)
+                    activeAbilityFlags |= 1U << i;
             }
-            
-            
-//            DebugOverlay.Write(x, y++, "  Active ability:" + predictedState.activeAbility);
-//            DebugOverlay.Write(x, y++, "  dead:" + predictedState.dead);
+
+            // Check for ability activate
+            for (int i = 0; i < abilityEntries.Length; i++)
+            {
+                var abilityEntry = abilityEntries[i];
+
+                var abilityCtrl = EntityManager.GetComponentData<AbilityControl>(abilityEntry.ability);
+                if (abilityCtrl.active == 1)
+                    continue;
+
+                if (abilityCtrl.behaviorState != AbilityControl.State.RequestActive)
+                    continue;
+
+//                if(DefaultCharBehaviourController.ShowInfo.IntValue > 0)
+//                    GameDebug.Log("AttempActivate:" + ability);
+
+
+                var canNotRunWith = activeAbilityFlags & ~abilityEntries[i].canRunWith;
+                if (activeAbilityFlags == 0 || canNotRunWith == 0)
+                {
+                    Activate(abilityEntry.ability);
+                    continue;
+                }
+
+                var canActivate = true;
+                for (int j = 0; j < abilityEntries.Length; j++)
+                {
+                    var flag = 1U << j;
+                    var blocking = (canNotRunWith & flag) > 0;
+                    if (blocking)
+                    {
+                        var canInterrupt = (abilityEntry.canInterrupt & flag) > 0;
+                        if (canInterrupt)
+                        {
+                            Deactivate(abilityEntries[j].ability);
+                        }
+                        else
+                        {
+                            RequestDeactivate(abilityEntries[j].ability);
+                            canActivate = false;
+                        }
+                    }
+                }
+
+                if (canActivate)
+                {
+                    Activate(abilityEntry.ability);
+                }
+            }
+
+
+
+            if (AbilityCollection.ShowInfo.IntValue > 0)
+            {
+                int x = 1;
+                int y = 2;
+                DebugOverlay.Write(x, y++, "Ability controller");
+
+                for (int i = 0; i < abilityEntries.Length; i++)
+                {
+                    var ability = abilityEntries[i].ability;
+                    var abilityCtrl = EntityManager.GetComponentData<AbilityControl>(ability);
+
+                    DebugOverlay.Write(x, y++, " " + ability);
+                    DebugOverlay.Write(x, y++, "   active:" + abilityCtrl.active);
+                    DebugOverlay.Write(x, y++, "   request deactivate:" + abilityCtrl.requestDeactivate);
+                    DebugOverlay.Write(x, y++, "   state:" + abilityCtrl.behaviorState);
+                }
+
+
+//                DebugOverlay.Write(x, y++, "  Active ability:" + predictedState.activeAbility);
+//                DebugOverlay.Write(x, y++, "  dead:" + predictedState.dead);
+            }
         }
     }
 
