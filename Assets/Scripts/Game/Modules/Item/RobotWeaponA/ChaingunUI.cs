@@ -16,13 +16,13 @@ public class ChaingunUI : AbilityUI
         if (m_AmmoInClip != state.ammoInClip)
         {
             m_AmmoInClip = state.ammoInClip;
-            m_AmmoInClipText.text = m_AmmoInClip.ToString();
+            m_AmmoInClipText.SetText("{0}", m_AmmoInClip);
         }
 
         if (m_ClipSize != settings.clipSize)
         {
             m_ClipSize = settings.clipSize;
-            m_ClipSizeText.text = "/ " + m_ClipSize.ToString();
+            m_ClipSizeText.SetText("/ {0}", m_ClipSize);
         }
     }
 

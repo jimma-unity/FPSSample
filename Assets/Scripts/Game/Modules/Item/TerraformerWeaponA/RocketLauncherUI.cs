@@ -28,7 +28,7 @@ public class RocketLauncherUI : AbilityUI
         if (showCooldown)
         {
             float cooldownLeft = settings.cooldownDuration - time.DurationSinceTick(predictedState.activeTick);
-            cooldownText.text = string.Format("{0:F1}", cooldownLeft);
+            cooldownText.SetText("{0:1}", cooldownLeft); // TMP formats into its own buffer: no GC, unlike string.Format
         }
     }
 }

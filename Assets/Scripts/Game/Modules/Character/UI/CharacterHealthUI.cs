@@ -8,7 +8,7 @@ public class CharacterHealthUI : MonoBehaviour
         if (m_Health != healthState.health)
         {
             m_Health = healthState.health;
-            m_HealthText.text = (Mathf.CeilToInt(m_Health)).ToString();
+            m_HealthText.SetText("{0}", Mathf.CeilToInt(m_Health));
         }
     }
 
