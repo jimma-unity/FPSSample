@@ -44,37 +44,25 @@ public partial class HandleNamePlateDespawn : DeinitializeComponentSystem<NamePl
 [DisableAutoCreation]
 public partial class UpdateNamePlates : BaseComponentSystem
 {
-	EntityQuery Group;
-	EntityQuery LocalPlayerGroup;
-	
 	public UpdateNamePlates(GameWorld world) : base(world) {}
-
-	protected override void OnCreate()
-	{
-		base.OnCreate();
-
-		Group = GetEntityQuery(typeof(NamePlateOwner), typeof(CharacterPresentationSetup));
-		LocalPlayerGroup = GetEntityQuery(typeof(LocalPlayer));
-	}
 
 	protected override void OnUpdate()
 	{
-		var localPlayerArray = LocalPlayerGroup.ToComponentArray<LocalPlayer>();
-		
-		if (localPlayerArray.Length == 0)
-			return;
-
-		var localPlayer = localPlayerArray[0];
-		if (localPlayer.playerState == null)
-			return;
-
-		var nameplateArray = Group.ToComponentArray<NamePlateOwner>();
-		var charPresentationArray = Group.ToComponentArray<CharacterPresentationSetup>();
-		
-		for (int i = 0; i < nameplateArray.Length; i++)
+		LocalPlayer localPlayer = null;
+		foreach (var localPlayerC in SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>>())
 		{
-			var plateOwner = nameplateArray[i];
-			if (plateOwner.namePlate == null) 
+			localPlayer = localPlayerC.Value;
+			break;
+		}
+
+		if (localPlayer == null || localPlayer.playerState == null)
+			return;
+
+		foreach (var (plateOwnerC, charPresentationC) in
+				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<NamePlateOwner>, SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>())
+		{
+			var plateOwner = plateOwnerC.Value;
+			if (plateOwner.namePlate == null)
 			{
 				GameDebug.LogError("namePlateOwner.namePlate == null");
 				continue;
@@ -95,13 +83,14 @@ public partial class UpdateNamePlates : BaseComponentSystem
 			}
 
 			// Dont show our own
-			var character = charPresentationArray[i].character;
+			var charPresentation = charPresentationC.Value;
+			var character = charPresentation.character;
 			if (character == localPlayer.playerState.controlledEntity)
 			{
 				SetActiveIfNeeded(root, false);
 				continue;
 			}
-			
+
             // Dont show nameplate behinds
             var camera = Game.game.TopCamera();// Camera.allCameras[0];
 			var platePosWorld = plateOwner.namePlateTransform.position;

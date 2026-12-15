@@ -84,59 +84,69 @@ public partial class HandleRagdollDespawn : DeinitializeComponentSystem<RagdollO
 
 
 [DisableAutoCreation]
-public partial class UpdateRagdolls : BaseComponentSystem<CharacterPresentationSetup, RagdollOwner>
+public partial class UpdateRagdolls : BaseComponentSystem
 {
     public UpdateRagdolls(GameWorld gameWorld) : base(gameWorld) {}
-    
-    protected override void Update(Entity entity, CharacterPresentationSetup charPresentation, RagdollOwner ragdollOwner)
+
+    protected override void OnUpdate()
     {
-        GameDebug.Assert(ragdollOwner.ragdollInstance != null, "Ragdoll instance is NULL for object: {0}", ragdollOwner.gameObject);
-        GameDebug.Assert(EntityManager.Exists(charPresentation.character), "CharPresentation character does not exist");
-        GameDebug.Assert(EntityManager.HasComponent<RagdollStateData>(charPresentation.character), "CharPresentation character does not have RagdollState");
-
-        var ragdollState = EntityManager.GetComponentData<RagdollStateData>(charPresentation.character);
-        if (ragdollState.ragdollActive == 0)
-            return;
-        
-        switch (ragdollOwner.phase)
+        // Ragdoll instances are plain GameObject.Instantiate copies with no GameObjectEntity,
+        // so SetActive(true) in IntializeRagdoll does not create entities
+        foreach (var (charPresentationC, ragdollOwnerC) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>, SystemAPI.ManagedAPI.UnityEngineComponent<RagdollOwner>>()
+                     .WithNone<DespawningEntity>())
         {
-            case RagdollOwner.Phase.Inactive:
+            var charPresentation = charPresentationC.Value;
+            var ragdollOwner = ragdollOwnerC.Value;
 
-                ragdollOwner.timeUntilStart -= m_world.frameDuration;
-                
-                if(ragdollOwner.timeUntilStart <= m_world.worldTime.tickInterval)
-                {
-                    // Store bone transforms so they can be used to calculate bone velocity next frame
+            GameDebug.Assert(ragdollOwner.ragdollInstance != null, "Ragdoll instance is NULL for object: {0}", ragdollOwner.gameObject);
+            GameDebug.Assert(EntityManager.Exists(charPresentation.character), "CharPresentation character does not exist");
+            GameDebug.Assert(EntityManager.HasComponent<RagdollStateData>(charPresentation.character), "CharPresentation character does not have RagdollState");
+
+            var ragdollState = SystemAPI.GetComponent<RagdollStateData>(charPresentation.character);
+            if (ragdollState.ragdollActive == 0)
+                continue;
+
+            switch (ragdollOwner.phase)
+            {
+                case RagdollOwner.Phase.Inactive:
+
+                    ragdollOwner.timeUntilStart -= m_world.frameDuration;
+
+                    if(ragdollOwner.timeUntilStart <= m_world.worldTime.tickInterval)
+                    {
+                        // Store bone transforms so they can be used to calculate bone velocity next frame
+                        for (int boneIndex = 0; boneIndex < ragdollOwner.targeteBones.Length; boneIndex++)
+                        {
+                            if (ragdollOwner.targeteBones[boneIndex] == null)
+                                continue;
+
+                            ragdollOwner.lastBonePositions[boneIndex] = ragdollOwner.targeteBones[boneIndex].position;
+                            ragdollOwner.lastBoneRotations[boneIndex] = ragdollOwner.targeteBones[boneIndex].rotation;
+                        }
+
+                        ragdollOwner.phase = RagdollOwner.Phase.PoseSampled;
+                    }
+
+                    break;
+                case RagdollOwner.Phase.PoseSampled:
+
+                    IntializeRagdoll(ragdollOwner, true, ragdollState.impulse);
+                    ragdollOwner.phase = RagdollOwner.Phase.Active;
+
+                    break;
+                case RagdollOwner.Phase.Active:
+
                     for (int boneIndex = 0; boneIndex < ragdollOwner.targeteBones.Length; boneIndex++)
                     {
                         if (ragdollOwner.targeteBones[boneIndex] == null)
                             continue;
 
-                        ragdollOwner.lastBonePositions[boneIndex] = ragdollOwner.targeteBones[boneIndex].position;
-                        ragdollOwner.lastBoneRotations[boneIndex] = ragdollOwner.targeteBones[boneIndex].rotation;
+                        ragdollOwner.targeteBones[boneIndex].position = ragdollOwner.ragdollSkeleton.bones[boneIndex].position;
+                        ragdollOwner.targeteBones[boneIndex].rotation = ragdollOwner.ragdollSkeleton.bones[boneIndex].rotation;
                     }
-
-                    ragdollOwner.phase = RagdollOwner.Phase.PoseSampled;
-                }
-
-                break;
-            case RagdollOwner.Phase.PoseSampled:
-
-                IntializeRagdoll(ragdollOwner, true, ragdollState.impulse);
-                ragdollOwner.phase = RagdollOwner.Phase.Active;
-
-                break;
-            case RagdollOwner.Phase.Active:
-                
-                for (int boneIndex = 0; boneIndex < ragdollOwner.targeteBones.Length; boneIndex++)
-                {
-                    if (ragdollOwner.targeteBones[boneIndex] == null)
-                        continue;
-
-                    ragdollOwner.targeteBones[boneIndex].position = ragdollOwner.ragdollSkeleton.bones[boneIndex].position;
-                    ragdollOwner.targeteBones[boneIndex].rotation = ragdollOwner.ragdollSkeleton.bones[boneIndex].rotation;
-                }
-                break;
+                    break;
+            }
         }
     }
 
