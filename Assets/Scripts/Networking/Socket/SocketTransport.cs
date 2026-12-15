@@ -3,21 +3,6 @@ using Unity.Networking.Transport;
 using Unity.Collections;
 using EventType = Unity.Networking.Transport.NetworkEvent.Type;
 
-// JAPA - to remove
-public static class NetworkConnectionExtensions
-{
-    private static readonly System.Reflection.PropertyInfo InternalIdProperty =
-        typeof(NetworkConnection).GetProperty(
-            "InternalId",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-    public static int GetInternalId(this NetworkConnection conn)
-    {
-        if (InternalIdProperty == null)
-            throw new InvalidOperationException("Property 'InternalId' not found.");
-        return (int)InternalIdProperty.GetValue(conn);
-    }
-}
-
 public class SocketTransport : INetworkTransport
 {
     public SocketTransport(int port = 0, int maxConnections = 16)
@@ -36,12 +21,20 @@ public class SocketTransport : INetworkTransport
     public int Connect(string ip, int port)
     {
         var connection = m_Socket.Connect(NetworkEndpoint.Parse(ip, (ushort)port));
-        m_IdToConnection[connection.GetInternalId()] = connection;
-        return connection.GetInternalId();
+        if (!connection.IsCreated)
+            return -1;
+
+        var id = AddConnection(connection);
+        if (id == -1)
+            m_Socket.Disconnect(connection);
+        return id;
     }
 
     public void Disconnect(int connection)
     {
+        if (connection < 0 || connection >= m_IdToConnection.Length || !m_IdToConnection[connection].IsCreated)
+            return;
+
         m_Socket.Disconnect(m_IdToConnection[connection]);
         m_IdToConnection[connection] = default(NetworkConnection);
     }
@@ -55,51 +48,95 @@ public class SocketTransport : INetworkTransport
     {
         NetworkConnection connection;
 
-        connection = m_Socket.Accept();
-        if (connection.IsCreated)
+        while (true)
         {
-            e.type = TransportEvent.Type.Connect;
-            e.connectionId = connection.GetInternalId();
-            m_IdToConnection[connection.GetInternalId()] = connection;
-            return true;
-        }
-
-        DataStreamReader reader;
-        var ev = m_Socket.PopEvent(out connection, out reader);
-
-        if (ev == EventType.Empty)
-            return false;
-
-        int size = 0;
-        if (reader.IsCreated)
-        {
-            GameDebug.Assert(m_Buffer.Length >= reader.Length);
-            reader.ReadBytes(new Span<byte>(m_Buffer, 0, reader.Length));
-            size = reader.Length;
-        }
-        
-        switch (ev)
-        {
-            case EventType.Data:
-                e.type = TransportEvent.Type.Data;
-                e.data = m_Buffer;
-                e.dataSize = size;
-                e.connectionId = connection.GetInternalId();
-                break;
-            case EventType.Connect:
+            connection = m_Socket.Accept();
+            if (connection.IsCreated)
+            {
+                var newId = AddConnection(connection);
+                if (newId == -1)
+                {
+                    GameDebug.Log("Refusing incoming connection: all " + m_IdToConnection.Length + " connection slots in use");
+                    m_Socket.Disconnect(connection);
+                    continue;
+                }
                 e.type = TransportEvent.Type.Connect;
-                e.connectionId = connection.GetInternalId();
-                m_IdToConnection[connection.GetInternalId()] = connection;
-                break;
-            case EventType.Disconnect:
-                e.type = TransportEvent.Type.Disconnect;
-                e.connectionId = connection.GetInternalId();
-                break;
-            default:
-                return false;
-        }
+                e.connectionId = newId;
+                return true;
+            }
 
-        return true;
+            DataStreamReader reader;
+            var ev = m_Socket.PopEvent(out connection, out reader);
+
+            if (ev == EventType.Empty)
+                return false;
+
+            int size = 0;
+            if (reader.IsCreated)
+            {
+                GameDebug.Assert(m_Buffer.Length >= reader.Length);
+                reader.ReadBytes(new Span<byte>(m_Buffer, 0, reader.Length));
+                size = reader.Length;
+            }
+
+            var id = FindConnection(connection);
+
+            switch (ev)
+            {
+                case EventType.Data:
+                    if (id == -1)
+                        continue;   // connection we already dropped locally
+                    e.type = TransportEvent.Type.Data;
+                    e.data = m_Buffer;
+                    e.dataSize = size;
+                    e.connectionId = id;
+                    return true;
+                case EventType.Connect:
+                    // Our own outgoing connection completed; Connect() already gave it a slot.
+                    // If it has none we disconnected it locally before it completed.
+                    if (id == -1)
+                        continue;
+                    e.type = TransportEvent.Type.Connect;
+                    e.connectionId = id;
+                    return true;
+                case EventType.Disconnect:
+                    if (id == -1)
+                        continue;
+                    m_IdToConnection[id] = default(NetworkConnection);
+                    e.type = TransportEvent.Type.Disconnect;
+                    e.connectionId = id;
+                    return true;
+                default:
+                    continue;
+            }
+        }
+    }
+
+    // Connection ids handed to the game are slot indices in m_IdToConnection. They used to be Transport's
+    // internal ids, read via reflection, which boxed and allocated on every received packet.
+    int AddConnection(NetworkConnection connection)
+    {
+        for (int i = 0; i < m_IdToConnection.Length; i++)
+        {
+            if (!m_IdToConnection[i].IsCreated)
+            {
+                m_IdToConnection[i] = connection;
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    int FindConnection(NetworkConnection connection)
+    {
+        if (!connection.IsCreated)
+            return -1;
+        for (int i = 0; i < m_IdToConnection.Length; i++)
+        {
+            if (m_IdToConnection[i] == connection)
+                return i;
+        }
+        return -1;
     }
 
     public void SendData(int connectionId, byte[] data, int sendSize)
