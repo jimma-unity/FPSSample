@@ -131,26 +131,32 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
 }
 
 [DisableAutoCreation]
-public partial class HandleCharacterDespawn : DeinitializeComponentSystem<Character>
+public partial class HandleCharacterDespawn : BaseComponentSystem
 {
-    List<Character> characters = new List<Character>();
-
     public HandleCharacterDespawn(GameWorld gameWorld) : base(gameWorld)
     {}
 
-    protected override void Deinitialize(Entity entity, Character character)
+    protected override void OnUpdate()
     {
-        var charEntity = character.GetComponent<GameObjectEntity>().Entity;
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
-            
-        var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charEntity);
-        moveQuery.Shutdown();
 
-        // Remove presentations
-        foreach (var charPresentation in character.presentations)
+        foreach (var (characterC, charEntity) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<Character>>()
+                     .WithAll<DespawningEntity>()
+                     .WithEntityAccess())
         {
-            m_world.RequestDespawn(charPresentation.gameObject, ecb);
+            var character = characterC.Value;
+
+            var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charEntity);
+            moveQuery.Shutdown();
+
+            // Remove presentations
+            foreach (var charPresentation in character.presentations)
+            {
+                m_world.RequestDespawn(charPresentation.gameObject, ecb);
+            }
         }
+
         ecb.Playback(EntityManager);
         ecb.Dispose();
     }
@@ -285,43 +291,48 @@ public partial class GroundTest : BaseComponentSystem
         Group = GetEntityQuery(typeof(ServerEntity), typeof(Character), typeof(CharacterPredictedData));
     }
 
+    List<Entity> m_entityBuffer = new List<Entity>();
+
     protected override void OnUpdate()
-    {        
-        var charPredictedStateArray = Group.ToComponentDataArray<CharacterPredictedData>(Allocator.TempJob);
-        var characterArray = Group.ToComponentArray<Character>();
-        
+    {
         var startOffset = 1f;
         var distance = 3f;
 
-        var rayCommands = new NativeArray<RaycastCommand>(charPredictedStateArray.Length, Allocator.TempJob);
-        var rayResults = new NativeArray<RaycastHit>(charPredictedStateArray.Length, Allocator.TempJob);
+        var count = Group.CalculateEntityCount();
+        var rayCommands = new NativeArray<RaycastCommand>(count, Allocator.TempJob);
+        var rayResults = new NativeArray<RaycastHit>(count, Allocator.TempJob);
 
-        for (var i = 0; i < charPredictedStateArray.Length; i++)
+        m_entityBuffer.Clear();
+        var idx = 0;
+        foreach (var (charPredictedStateRO, entity) in
+                 SystemAPI.Query<RefRO<CharacterPredictedData>>()
+                     .WithAll<ServerEntity, Character>()
+                     .WithEntityAccess())
         {
-            var charPredictedState = charPredictedStateArray[i];
+            var charPredictedState = charPredictedStateRO.ValueRO;
             var origin = charPredictedState.position + Vector3.up * startOffset;
-            rayCommands[i] = new RaycastCommand(origin, Vector3.down, distance, m_mask);
+            rayCommands[idx] = new RaycastCommand(origin, Vector3.down, distance, m_mask);
+            m_entityBuffer.Add(entity);
+            idx++;
         }
 
         var handle = RaycastCommand.ScheduleBatch(rayCommands, rayResults, 10);
         handle.Complete();
 
-        for (var i = 0; i < characterArray.Length; i++)
+        for (var i = 0; i < m_entityBuffer.Count; i++)
         {
-            var character = characterArray[i];
+            var character = EntityManager.GetComponentObject<Character>(m_entityBuffer[i]);
             character.groundCollider = rayResults[i].collider;
             character.altitude = character.groundCollider != null ? rayResults[i].distance - startOffset : distance - startOffset;
 
             if (character.groundCollider != null)
                 character.groundNormal = rayResults[i].normal;
         }
-        
+
         rayCommands.Dispose();
         rayResults.Dispose();
-
-        charPredictedStateArray.Dispose();
     }
-    
+
     readonly int m_defaultLayer;
     readonly int m_playerLayer;
     readonly int m_platformLayer;

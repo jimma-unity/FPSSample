@@ -71,14 +71,19 @@ public partial class HandleRagdollSpawn : InitializeComponentSystem<RagdollOwner
 
 
 [DisableAutoCreation]
-public partial class HandleRagdollDespawn : DeinitializeComponentSystem<RagdollOwner>
+public partial class HandleRagdollDespawn : BaseComponentSystem
 {
     public HandleRagdollDespawn(GameWorld gameWorld) : base(gameWorld)
     {}
 
-    protected override void Deinitialize(Entity entity, RagdollOwner ragdoll)
+    protected override void OnUpdate()
     {
-        GameObject.Destroy(ragdoll.ragdollInstance);
+        foreach (var ragdollC in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<RagdollOwner>>()
+                     .WithAll<DespawningEntity>())
+        {
+            GameObject.Destroy(ragdollC.Value.ragdollInstance);
+        }
     }
 }
 

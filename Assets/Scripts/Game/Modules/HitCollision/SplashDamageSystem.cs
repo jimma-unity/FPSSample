@@ -51,7 +51,11 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 
 	List<HitCollisionData.CollisionResult> m_resultsBuffer = new List<HitCollisionData.CollisionResult>(32);
 	List<Entity> m_resultsOwnerBuffer = new List<Entity>(32);
-	
+	Dictionary<Entity, ClosestCollision> m_colliderCollections = new Dictionary<Entity, ClosestCollision>();
+
+	NativeArray<sphere>[] m_boundsArrayPool = Array.Empty<NativeArray<sphere>>();
+	NativeList<Entity>[] m_broadPhaseResultPool = Array.Empty<NativeList<Entity>>();
+
 	
 	public HandleSplashDamageRequests(GameWorld world) : base(world)
 	{
@@ -69,35 +73,31 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 	
 	protected override void OnUpdate()
 	{
-		var requestEntityArray = RequestGroup.ToEntityArray(Allocator.TempJob);
-		var requestArray = RequestGroup.ToComponentDataArray<SplashDamageRequest>(Allocator.TempJob);
+		// Requests are rare; skip the hit collision snapshot and job setup on the (common) empty tick
+		if (RequestGroup.IsEmpty)
+			return;
 
-		
-		
-		
-		
-		
-		var hitCollisionEntityArray = ColliderGroup.ToEntityArray(Allocator.TempJob);
+		var requestArray = RequestGroup.ToComponentDataArray<SplashDamageRequest>(Allocator.Temp);
+
+		// Passed directly to the broad phase jobs, so must be TempJob
+		var entityArray = ColliderGroup.ToEntityArray(Allocator.TempJob);
 
 		var requstCount = requestArray.Length;
 		
 		// Broad phase hit collision check
-		var entityArray = new NativeArray<Entity>(hitCollisionEntityArray.Length,Allocator.TempJob);
-		var boundsArray = new NativeArray<sphere>[requstCount];
-		var broadPhaseResultArray = new NativeList<Entity>[requstCount];
-		var broadPhaseHandleArray = new NativeArray<JobHandle>(requstCount, Allocator.TempJob);
-		var ecb = new EntityCommandBuffer(Allocator.TempJob);
-
-		// TODO (mogensh) find faster/easier way to copy entityarray to native
-		for (int i = 0; i < hitCollisionEntityArray.Length; i++)
+		if (m_boundsArrayPool.Length < requstCount)
 		{
-			entityArray[i] = hitCollisionEntityArray[i];	
+			m_boundsArrayPool = new NativeArray<sphere>[requstCount];
+			m_broadPhaseResultPool = new NativeList<Entity>[requstCount];
 		}
+		var boundsArray = m_boundsArrayPool;
+		var broadPhaseResultArray = m_broadPhaseResultPool;
+		var broadPhaseHandleArray = new NativeArray<JobHandle>(requstCount, Allocator.TempJob);
 
 		for (var i = 0; i < requstCount; i++)
 		{
-			boundsArray[i] = new NativeArray<sphere>(hitCollisionEntityArray.Length,Allocator.TempJob);
-			broadPhaseResultArray[i] = new NativeList<Entity>(hitCollisionEntityArray.Length,Allocator.TempJob);
+			boundsArray[i] = new NativeArray<sphere>(entityArray.Length,Allocator.TempJob);
+			broadPhaseResultArray[i] = new NativeList<Entity>(entityArray.Length,Allocator.TempJob);
 		}
 
 		for (int i = 0; i < requstCount; i++)
@@ -121,10 +121,7 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 
 		var broadPhaseHandle = JobHandle.CombineDependencies(broadPhaseHandleArray);
 		broadPhaseHandle.Complete();
-		
-		
-		
-		
+
 		for (var i = 0; i < requestArray.Length; i++)
 		{
 			var request = requestArray[i];
@@ -154,11 +151,11 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 			{
 				var hitColliderMask = 1 << m_hitCollisionLayer;
 				var count = Physics.OverlapSphereNonAlloc(request.center, request.settings.radius, g_colliderBuffer, hitColliderMask);
-			
-				var colliderCollections = new Dictionary<Entity, ClosestCollision>();
-				GetClosestCollision(g_colliderBuffer, count, request.center, colliderCollections);
 
-				foreach (var collision in colliderCollections.Values)
+				m_colliderCollections.Clear();
+				GetClosestCollision(g_colliderBuffer, count, request.center, m_colliderCollections);
+
+				foreach (var collision in m_colliderCollections.Values)
 				{
 					var collisionOwnerEntity = collision.hitCollision.owner;
 
@@ -166,13 +163,11 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 						collision.closestPoint);
 				}
 			}
-
-
-			ecb.DestroyEntity(requestEntityArray[i]);
 		}
-		
-		ecb.Playback(EntityManager);
-		ecb.Dispose();
+
+		// Damage only appends to DamageEvent buffers (no structural changes), so all requests can be destroyed in one go
+		EntityManager.DestroyEntity(RequestGroup);
+
 		broadPhaseHandleArray.Dispose();
 		entityArray.Dispose();
 		for (var i = 0; i < requstCount; i++)
@@ -180,10 +175,7 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 			boundsArray[i].Dispose();
 			broadPhaseResultArray[i].Dispose();
 		}
-		
-		requestEntityArray.Dispose();
 		requestArray.Dispose();
-		hitCollisionEntityArray.Dispose();
 	}
 
 	void Damage(float3 origin, ref SplashDamageSettings settings, Entity instigator, Entity hitCollisionOwnerEntity, float3 centerOfMass)

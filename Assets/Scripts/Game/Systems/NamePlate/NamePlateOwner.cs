@@ -29,14 +29,20 @@ public partial class HandleNamePlateSpawn : InitializeComponentSystem<NamePlateO
 }
 
 [DisableAutoCreation]
-public partial class HandleNamePlateDespawn : DeinitializeComponentSystem<NamePlateOwner>
+public partial class HandleNamePlateDespawn : BaseComponentSystem
 {
 	public HandleNamePlateDespawn(GameWorld world) : base(world) {}
 
-	protected override void Deinitialize(Entity entity, NamePlateOwner component)
+	protected override void OnUpdate()
 	{
-		GameObject.Destroy(component.namePlate.gameObject);
-		component.namePlate = null;
+		foreach (var componentC in
+				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<NamePlateOwner>>()
+				    .WithAll<DespawningEntity>())
+		{
+			var component = componentC.Value;
+			GameObject.Destroy(component.namePlate.gameObject);
+			component.namePlate = null;
+		}
 	}
 }
 

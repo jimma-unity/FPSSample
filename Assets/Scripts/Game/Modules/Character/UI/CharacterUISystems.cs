@@ -21,34 +21,34 @@ public partial class UpdateCharacterUI : BaseComponentSystem
 
     protected override void OnDestroy()
     {
-        var charControlArray = Group.ToComponentArray<LocalPlayerCharacterControl>();
+        var entityArray = Group.ToEntityArray(Allocator.TempJob);
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
-        for (int i = 0; i < charControlArray.Length; i++)
+        for (int i = 0; i < entityArray.Length; i++)
         {
-            if (charControlArray[i].hud == null)
+            var characterControl = EntityManager.GetComponentObject<LocalPlayerCharacterControl>(entityArray[i]);
+            if (characterControl.hud == null)
                 continue;
-            m_world.RequestDespawn(charControlArray[i].hud.gameObject, ecb);
+            m_world.RequestDespawn(characterControl.hud.gameObject, ecb);
         }
         ecb.Playback(EntityManager);
         ecb.Dispose();
+        entityArray.Dispose();
     }
 
     protected override void OnUpdate()
     {
         var time = m_world.worldTime;
 
-        var localPlayerArray = Group.ToComponentArray<LocalPlayer>();
-        var playerCamSettingsArray = Group.ToComponentArray<PlayerCameraSettings>();
-        var charControlArray = Group.ToComponentArray<LocalPlayerCharacterControl>();
-        
-        GameDebug.Assert(localPlayerArray.Length <= 1, "There should never be more than 1 local player!");
+        var entityArray = Group.ToEntityArray(Allocator.TempJob);
 
-        for (var i = 0; i < localPlayerArray.Length; i++)
+        GameDebug.Assert(entityArray.Length <= 1, "There should never be more than 1 local player!");
+
+        for (var i = 0; i < entityArray.Length; i++)
         {
-            
-            var player = localPlayerArray[i];
-            var characterControl = charControlArray[i];
-            var cameraSettings = playerCamSettingsArray[i];
+            var entity = entityArray[i];
+            var player = EntityManager.GetComponentObject<LocalPlayer>(entity);
+            var characterControl = EntityManager.GetComponentObject<LocalPlayerCharacterControl>(entity);
+            var cameraSettings = EntityManager.GetComponentObject<PlayerCameraSettings>(entity);
 
             if (characterControl.hud == null)
                 characterControl.hud = m_world.Spawn<IngameHUD>(m_prefab.gameObject);
@@ -151,8 +151,10 @@ public partial class UpdateCharacterUI : BaseComponentSystem
                 charUI.UpdateAbilityUI(EntityManager, ref time);
             }
         }
+
+        entityArray.Dispose();
     }
-    
+
     IngameHUD m_prefab;
 }
 
