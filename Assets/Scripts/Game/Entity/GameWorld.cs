@@ -119,8 +119,15 @@ public class GameWorld
         m_ECSWorld.DestroySystemManaged(m_destroyDespawningSystem);
         s_Worlds.Remove(this);
         
-        World.DefaultGameObjectInjectionWorld?.Dispose();
-        World.DefaultGameObjectInjectionWorld = new World("NewWorld");
+        // Replace the world with a standard one, so that every game loop gets the same built-in systems
+        // (e.g. SceneSystem) and per-frame update as the first. Dispose() does not remove a world from the player loop.
+        var oldWorld = World.DefaultGameObjectInjectionWorld;
+        if (oldWorld != null && oldWorld.IsCreated)
+        {
+            ScriptBehaviourUpdateOrder.RemoveWorldFromCurrentPlayerLoop(oldWorld);
+            oldWorld.Dispose();
+        }
+        DefaultWorldInitialization.Initialize("NewWorld");
 
         GameObject.Destroy(m_sceneRoot);
     }
