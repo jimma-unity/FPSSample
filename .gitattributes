@@ -59,3 +59,6 @@ ProjectSettings/*.asset text
 **/Assets/**/*.unity filter=lfs diff=lfs merge=lfs -text
 **/Assets/**/*.entities filter=lfs diff=lfs merge=lfs -text
 **/Assets/**/*.wav filter=lfs diff=lfs merge=lfs -text
+
+# Entity SubScene authoring scenes stay in normal git (must come after the *.unity LFS rule)
+**/Assets/**/*_Entities.unity !filter !diff text unity-yaml
