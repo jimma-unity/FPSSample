@@ -110,7 +110,29 @@ public partial class PreviewGameMode : BaseComponentSystem
             m_SpawnRot = sp.transform.rotation;
             return;
         }
+
+        // Levels that have been moved to a SubScene have baked spawnpoints instead
+        using (var bakedSpawnPoints = m_BakedSpawnPointGroup.ToComponentDataArray<SpawnPointData>(Allocator.Temp))
+        {
+            offset = UnityEngine.Random.Range(0, bakedSpawnPoints.Length);
+            for (var i = 0; i < bakedSpawnPoints.Length; ++i)
+            {
+                var sp = bakedSpawnPoints[(i + offset) % bakedSpawnPoints.Length];
+                if (sp.teamIndex != m_Player.teamIndex) continue;
+                m_SpawnPos = sp.position;
+                m_SpawnRot = sp.rotation;
+                return;
+            }
+        }
     }
+
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        m_BakedSpawnPointGroup = GetEntityQuery(ComponentType.ReadOnly<SpawnPointData>());
+    }
+
+    EntityQuery m_BakedSpawnPointGroup;
     
     PlayerState m_Player;
     Vector3 m_SpawnPos;
@@ -138,15 +160,10 @@ public class PreviewGameLoop : Game.IGameLoop
 
         m_GameWorld = new GameWorld("World[PreviewGameLoop]");
         
-        if (args.Length > 0)
-        {
+        m_UseOpenScenes = args.Length == 0;
+        if (!m_UseOpenScenes)
             Game.game.levelManager.LoadLevel(args[0]);
-            m_StateMachine.SwitchTo(PreviewState.Loading);
-        }
-        else
-        {
-            m_StateMachine.SwitchTo(PreviewState.Active);
-        }
+        m_StateMachine.SwitchTo(PreviewState.Loading);
 
         GameDebug.Log("Preview initialized");
         return true;
@@ -168,7 +185,9 @@ public class PreviewGameLoop : Game.IGameLoop
 
     void UpdateLoadingState()
     {
-        if (Game.game.levelManager.IsCurrentLevelLoaded())
+        // Without a level argument we run in the scenes that are already open, but their SubScenes may still be loading
+        var loaded = m_UseOpenScenes ? LevelManager.AreSubScenesLoaded() : Game.game.levelManager.IsCurrentLevelLoaded();
+        if (loaded)
             m_StateMachine.SwitchTo(PreviewState.Active);
     }
 
@@ -535,6 +554,7 @@ public class PreviewGameLoop : Game.IGameLoop
     SpinSystem m_SpinSystem;
     DespawnProjectiles m_DespawnProjectiles;
     
+    bool m_UseOpenScenes;
     PreviewGameMode m_previewGameMode;
     DamageAreaSystemServer m_DamageAreaSystemServer;
     

@@ -44,6 +44,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
 
     public EntityQuery playersComponentGroup;
     EntityQuery m_SpawnPointComponentGroup;
+    EntityQuery m_BakedSpawnPointGroup;
     EntityQuery m_PlayersComponentGroup;
 
     public readonly GameMode gameModeState;
@@ -117,6 +118,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
         base.OnCreate();
         playersComponentGroup = GetEntityQuery(typeof(PlayerState));
         m_SpawnPointComponentGroup = GetEntityQuery(typeof(SpawnPoint));
+        m_BakedSpawnPointGroup = GetEntityQuery(ComponentType.ReadOnly<SpawnPointData>());
         m_PlayersComponentGroup = GetEntityQuery(typeof(PlayerState), typeof(PlayerCharacterControl));
     }
 
@@ -372,13 +374,23 @@ public partial class GameModeSystemServer : BaseComponentSystem
     public bool GetRandomSpawnTransform(int teamIndex, ref Vector3 pos, ref Quaternion rot)
     {
         // Make list of spawnpoints for team 
-        var teamSpawns = new List<SpawnPoint>();
+        var teamSpawns = new List<Pose>();
         var spawnPoints = m_SpawnPointComponentGroup.ToComponentArray<SpawnPoint>();
         for (var i = 0; i < spawnPoints.Length; i++)
         {
             var spawnPoint = spawnPoints[i];
             if (spawnPoint.teamIndex == teamIndex)
-                teamSpawns.Add(spawnPoint);
+                teamSpawns.Add(new Pose(spawnPoint.transform.position, spawnPoint.transform.rotation));
+        }
+
+        // Levels that have been moved to a SubScene have baked spawnpoints instead
+        using (var bakedSpawnPoints = m_BakedSpawnPointGroup.ToComponentDataArray<SpawnPointData>(Allocator.Temp))
+        {
+            foreach (var spawnPoint in bakedSpawnPoints)
+            {
+                if (spawnPoint.teamIndex == teamIndex)
+                    teamSpawns.Add(new Pose(spawnPoint.position, spawnPoint.rotation));
+            }
         }
 
         if (teamSpawns.Count == 0)
@@ -386,10 +398,10 @@ public partial class GameModeSystemServer : BaseComponentSystem
 
         var index = (m_prevTeamSpawnPointIndex[teamIndex] + 1) % teamSpawns.Count;
         m_prevTeamSpawnPointIndex[teamIndex] = index;
-        pos = teamSpawns[index].transform.position;
-        rot = teamSpawns[index].transform.rotation;
+        pos = teamSpawns[index].position;
+        rot = teamSpawns[index].rotation;
 
-        GameDebug.Log("spawning at " + teamSpawns[index].name);
+        GameDebug.Log("spawning team " + teamIndex + " at " + pos);
 
         return true;
     }

@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Unity.Entities;
+using Unity.Scenes;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -149,7 +151,7 @@ public class LevelManager
     {
         if (currentLevel != null && currentLevel.state == LevelState.Loading)
         {
-            var done = currentLevel.layers.All(l => l.loadOperation.isDone);
+            var done = currentLevel.layers.All(l => l.loadOperation.isDone) && AreSubScenesLoaded();
             if (done)
             {
                 // Do activation here?
@@ -174,6 +176,51 @@ public class LevelManager
         }
     }
 
+
+    // SubScenes load asynchronously after the scene that contains them. Failed ones count as done (with an error), so
+    // that a missing or broken SubScene can't block level loading.
+    public static bool AreSubScenesLoaded()
+    {
+        var world = World.DefaultGameObjectInjectionWorld;
+        var failed = new List<string>();
+        foreach (var subScene in UnityEngine.Object.FindObjectsByType<SubScene>(FindObjectsSortMode.None))
+        {
+            if (!subScene.AutoLoadScene)
+                continue;
+#if UNITY_EDITOR
+            if (!subScene.SceneGUID.IsValid)
+                RestoreSubSceneReference(subScene);
+
+            // A SubScene that is open for editing is baked live and never reports as loaded
+            if (subScene.IsLoaded)
+                continue;
+#endif
+            var sceneEntity = SceneSystem.GetSceneEntity(world.Unmanaged, subScene.SceneGUID);
+            var state = SceneSystem.GetSceneStreamingState(world.Unmanaged, sceneEntity);
+            if (state == SceneSystem.SceneStreamingState.Loading)
+                return false;
+            if (state != SceneSystem.SceneStreamingState.LoadedSuccessfully)
+                failed.Add(subScene.name + " (" + subScene.SceneGUID + "): " + state);
+        }
+
+        foreach (var message in failed)
+            GameDebug.LogError("SubScene failed to load: " + message);
+        return true;
+    }
+
+#if UNITY_EDITOR
+    // In the Editor, SubScene.OnValidate derives the GUID from the SceneAsset reference. That reference is editor-only, so
+    // it's missing (and the GUID gets cleared) when the level comes from an AssetBundle. Setting it again loads the SubScene.
+    // The SubScene's GameObject must have the same name as its scene, which is what Unity does by default.
+    static void RestoreSubSceneReference(SubScene subScene)
+    {
+        foreach (var path in UnityEditor.AssetDatabase.GetDependencies(subScene.gameObject.scene.path, false))
+        {
+            if (System.IO.Path.GetFileName(path) == subScene.name + ".unity")
+                subScene.SceneAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEditor.SceneAsset>(path);
+        }
+    }
+#endif
 
     // TODO (petera) this code was moved here to make it available outside of editor - until we start cooking for client/server
     public enum BuildType
