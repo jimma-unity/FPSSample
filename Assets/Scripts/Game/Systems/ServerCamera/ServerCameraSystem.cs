@@ -1,4 +1,6 @@
 ﻿using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Entities;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -12,7 +14,9 @@ public class ServerCameraSystem
 
     public ServerCameraSystem(GameWorld gameWorld)
     {
-        m_CameraSpots = Object.FindObjectsByType<ServerCameraSpot>(FindObjectsSortMode.None);
+        using (var query = gameWorld.GetEntityManager().CreateEntityQuery(ComponentType.ReadOnly<ServerCameraSpotData>()))
+        using (var spots = query.ToComponentDataArray<ServerCameraSpotData>(Allocator.Temp))
+            m_CameraSpots = spots.ToArray();
 
         // NOTE : We should look at this when we have figured out the final 
         // way that cameras should work
@@ -78,8 +82,8 @@ public class ServerCameraSystem
 
         var spot = m_CameraSpots[m_NextCameraSpot];
 
-        m_Camera.transform.position = spot.transform.position;
-        m_Camera.transform.rotation = spot.transform.rotation;
+        m_Camera.transform.position = spot.position;
+        m_Camera.transform.rotation = spot.rotation;
 
         m_OriginalOrientation = m_Camera.transform.localEulerAngles;
         m_NextSwitchTime = Time.realtimeSinceStartup + 5.0f;
@@ -114,7 +118,7 @@ public class ServerCameraSystem
     private Camera m_Camera;
 
     private Vector3 m_OriginalOrientation;
-    private ServerCameraSpot[] m_CameraSpots;
+    private ServerCameraSpotData[] m_CameraSpots;
     private int m_NextCameraSpot;
     private float m_NextSwitchTime;
 }
