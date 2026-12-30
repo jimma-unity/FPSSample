@@ -760,11 +760,13 @@ public class Game : MonoBehaviour
             return;
         }
 
-        // A running game loop has to clean up its entities and tell its clients before the level changes
+        // A running game loop has to clean up its entities and tell its clients before the level changes.
+        // A client that isn't connected has nothing to clean up. It uses this to show the menu level (see boot.cfg)
         var serverGameLoop = GetGameLoop<ServerGameLoop>();
+        var clientGameLoop = GetGameLoop<ClientGameLoop>();
         if (serverGameLoop != null)
             serverGameLoop.CmdLoad(args);
-        else if (m_gameLoops.Count > 0)
+        else if (m_gameLoops.Count > 0 && (clientGameLoop == null || !clientGameLoop.IsBrowsing()))
         {
             Console.Write("Can't load a level while " + m_gameLoops[0].GetType().Name + " is running. Use 'boot' first.");
             return;

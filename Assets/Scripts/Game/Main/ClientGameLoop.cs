@@ -865,6 +865,12 @@ public class ClientGameLoop : Game.IGameLoop, INetworkCallbacks, INetworkClientC
         });
     }
 
+    // Not connected to a server, and not trying to connect
+    public bool IsBrowsing()
+    {
+        return m_StateMachine.CurrentState() == ClientState.Browsing;
+    }
+
     public void CmdConnect(string[] args)
     {
         if(m_StateMachine.CurrentState() == ClientState.Browsing)
