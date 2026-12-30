@@ -91,6 +91,48 @@ that is prefixed with `+` will become an command on the console. At the very bot
 Project Tools window the actual command line arguments are shown. This is a good place to learn
 how the quick start tool functions.
 
+### Choosing what runs when you enter Play mode in the Editor
+
+There are two ways into Play mode, and they start different game loops.
+
+**Pressing the Editor's Play button** always uses the level that is currently open. `EditorLevelManager.OnPlayModeStateChanged`
+(`Assets/Scripts/EditorTools/Editor/EditorLevelManager.cs`) looks up the open scene's `LevelInfo` and acts on its `levelType`:
+
+`levelType` | What Play does
+--- | ---
+`Gameplay` (e.g. level_01) | Starts `PreviewGameLoop`: single process, no networking ("freeplay")
+`Menu` | Closes the console and shows the menu
+`Generic` | Nothing; the game stays in boot mode
+
+This is hard-coded. There is no setting that makes the Play button start a server.
+
+**The Quick Start section of Project Tools** (__FPS Sample > Windows > Project Tools__) can run any mode in the Editor:
+
+Setting | Effect
+--- | ---
+__Mode__ | `Singleplayer` gives one `+preview <level>` entry. `Multiplayer` gives one `+serve <level>` entry plus __Clients__ × `+client 127.0.0.1`
+__Use Editor as__ | Which entry runs inside the Editor; the others are launched as standalone builds. `Server` runs the server in the Editor. `Client` runs the first client in the Editor. `Unused` runs everything standalone. `Mixed` currently behaves like `Server`, because only one entry may run in the Editor and the server comes first
+__Clients__ | Number of standalone client builds to launch. Use 0 for just the server. Clients need a built player and bundles (see above)
+__Headless server__ | Adds `-batchmode -nographics` to the server's arguments
+
+So for a server in the Editor: Mode `Multiplayer`, __Use Editor as__ `Server`, then __Start__.
+
+**Which version of the level runs.** Anything that loads a level by name (`serve <level>`, `preview <level>`, and so every Quick Start mode) loads it from the built level AssetBundle, even inside the Editor. On macOS that is `Autobuild/AutoBuild.app/Contents/AssetBundles/<level>`. Edits to the level's scenes do not show up there until you rebuild that level's bundle (__Bundles > Single level building > Build only: <level>__ in Project Tools). Only the plain Play button, with no arguments, runs the scenes you have open in the Editor, and it always starts preview mode. Code changes are picked up either way.
+
+**Levels with an entity SubScene** (`<level>_Entities.unity`, so far `testlevel`, `level_00` and `level_01`). The baked data is part of the player, not the level bundle. After editing a SubScene, rebuild the player (__Build game__) for standalone builds; the Editor always bakes the current version. After editing the level scene itself, rebuild its bundle as above. Keep the SubScene GameObject's name the same as its scene file, otherwise it won't load from a bundle in the Editor.
+
+How Quick Start gets its arguments into the Editor: __Start__ calls `EditorLevelManager.StartGameInEditor(args)`.
+- If the Editor is already playing, the arguments go straight to the console.
+- Otherwise, the arguments are saved in PlayerPrefs (`CustomStartupCommandCount`, `CustomStartupCommand<n>`) and Play mode is entered. `OnPlayModeStateChanged` then sees the saved commands and runs them instead of the default Play-button behaviour. It loads the bootstrapper scene (build index 0) first if no `Game` exists.
+
+Tools that need a specific mode can use the same entry point. The GC profiling CLI command (`gc_profile_start --mode serve|preview`) does this.
+
+Other ways to switch:
+- From inside Play mode, type `serve <level>` or `preview <level>` in the console. `Game.RequestGameLoop` replaces the running game loop.
+- The server listens on `server.port`, which defaults to 7913 (`NetworkCommon.cs`).
+
+Note: `EditorLevelManager.OnUpdate` **stops Play mode whenever scripts start compiling** ("Stopped play mode because compilation started."). Saving a script while playing ends the session.
+
 ## The Console, Commands and Vars
 
 To open the console at any time, press __F1__.
@@ -131,10 +173,10 @@ Variable | Function
 `net.stats`| Set to > 0 to get network stats/graphs
 `r.vsync` | Number of vblanks to sync to. 0 for no sync
 `r.resolution` | Current resolution, e.g. `1920x1080`
-`server.port` | The port to listen on (7912)
+`server.port` | The port to listen on (7913)
 `server.quitwhenempty` | Set to 1 to make server quit when last player leaves
 `server.recycleinterval` | If > 0 server will shut down after this seconds when no players
-`server.sqp_port` | Server Query Protocol poert (7912)
+`server.sqp_port` | Server Query Protocol port (0 = `server.port` + 1)
 `server.tickrate` | The tickrate of the server (and client)
 `show.compactstats` | Set to 1 to show FPS and RTT in top left corner
 `show.fps` | Show some fps stats if > 0

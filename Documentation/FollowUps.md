@@ -1,0 +1,127 @@
+# Follow-ups
+
+Running list of things noticed during the Unity 6 / Entities 1.x modernisation that are worth looking at later.
+Add new items as they come up; delete them when done or decided against.
+
+## ECS / systems
+
+- **Project-wide audit: how systems treat `DespawningEntity` (needs an in-depth pass).**
+  `GameWorld.RequestDespawn` tags an entity with `DespawningEntity`, and `GameWorld.ProcessDespawns` destroys it at the end of the frame. Any system without a filter still sees the entity for that frame. Handling is inconsistent across the project. The old base classes (`ExtraComponentRequirements`, the Init/Deinit pairs) hid much of this, and hand-written systems each picked their own filters.
+  Working assumption (Jim's intuition, not yet validated): **the vast majority of systems should ignore despawning entities.** Expected exceptions are the despawn handlers that target them on purpose, and systems over transient request entities that never get despawn-tagged.
+  Census, 2026-12-15 (rough grep of query definitions, so verify each one): 104 systems with queries. 51 exclude `DespawningEntity`, 7 target it (despawn handlers), 12 use the Init/Deinit lifecycle bases, and **34 have no filter either way**:
+  - Character: `HandleCharacterEvents`, `HandleCharacterSpawnRequests`, `HandleCharacterDespawnRequests`, `HandleDamage`, `HandleMovementQueries`, `UpdateCharPresentationState`, `GroundTest`, `UpdateCharacter1PSpawn`, `PlayerCharacterControlSystem`, `UpdateCharacterUI`.
+    - `UpdateCharacter1PSpawn` also has a controlled-character check (`Exists && HasComponent<Character>`) that treats a despawning character as still controlled.
+  - Combat: `StartGrenadeMovement`, `FinalizeGrenadeMovement`, `RaySphereQueryReciever`.
+  - Combat: `HandleSplashDamageRequests`.
+    - Its `ColliderGroup` (`HitCollisionHistory`) includes despawning entities, so splash damage can hit a character in the frame it's being despawned.
+  - Combat: `DamageAreaSystemServer`, `UpdateDestructableProps`, `DestructiblePropSystemClient`.
+  - Projectiles: `HandleClientProjectileRequests`, `HandleServerProjectileRequests`, `DespawnProjectiles`.
+  - Player / camera: `ResolvePlayerReference`, `UpdateSpectatorCam`, `HandleSpectatorCamRequests`, `UpdateSpectatorCamControl`, `UpdatePlayerCameras`, `UpdateNamePlates`.
+  - Misc: `ClientFrontendUpdate`, `UpdatePresentationOwners`, `UpdateReplicatedOwnerFlag`, `GameModeSystemClient`, `GameModeSystemServer`, `SpinSystem`, `TeleporterSystemClient`, `TeleporterSystemServer`.
+  
+  Some of these are request-entity handlers where the filter doesn't matter. The rest need a decision per system. Also check the 51 that exclude it are excluding for a reason, and that the lifecycle bases behave consistently.
+- **Systems that deliberately keep a `ToEntityArray` snapshot**, because their loop makes structural changes that would invalidate a `SystemAPI.Query` enumerator:
+  - `UpdateCharacterUI`: calls `m_world.Spawn<IngameHUD>` inside the loop. It could be split into collect and spawn phases like `UpdateCharacter1PSpawn` if we want it on `SystemAPI.Query`.
+- **`UpdateDestructableProps` / `DestructiblePropSystemClient`** (`Game/Systems/DestructibleProp/`) still use a `QueryBuilder` + `ToEntityArray(Temp)` snapshot, and their comments claim `SetActive` can create or destroy entities. Checked 2026-12-15, and that's not true: the barrel's collision/shatter objects carry no `GameObjectEntity`, only the root does, and no scene instance adds one. Safe to convert to `SystemAPI.Query` and drop the comments.
+- **`CharacterLateUpdate`** (`Game/Modules/Character/CharacterModuleClient.cs`) runs the `HasComponent<CharacterEvents>` / `footsteps.active` block twice per entity. This predates the port; one copy can go.
+- **`CharacterSystemShared.cs` tidy-ups:**
+  - `UpdateCharPresentationState`: use `RefRW<CharacterInterpolatedData>` and drop the two `SetComponentData` write-backs and the re-read.
+  - Ground-test system: sizes the raycast arrays with `CalculateEntityCount()` and then fills them from a separate query loop plus a `List<Entity>`. Use one `ToEntityArray(Temp)` to remove the count-sync risk.
+- **`ECS/BaseComponentDataSystem.cs` Init/Deinit bases:**
+  - `IsEmpty` early-outs.
+  - Batch `EntityManager.AddComponent(entityArray, type)` instead of an ECB.
+  - `Temp` instead of `TempJob`.
+  - `InitializeComponentSystem<T>` still uses `ToComponentArray`, and its nested `SystemState` type needs `RegisterGenericComponentType`.
+  - `GetComponentOrderVersion` could replace the "rebuild everything" Fan/Twist/TranslateScale spawn/despawn pairs.
+- **`TempJob` → `Temp`** for arrays that never leave the frame (many call sites).
+- **Obsolete `RaycastCommand` constructor** warnings.
+- **`MoverUpdate`** (`Game/Systems/Platform/Mover.cs`) has an unconditional `continue` (platforms disabled upstream), which causes a CS0162 unreachable-code warning.
+
+- **Second `preview` in one Play session: fixed for barrels and SubScenes (2026-12-29).** Plain Play, then `boot`, then `preview` keeps the open scenes but replaces the ECS world, and anything registered only in `OnEnable` is then missing.
+  - Fixed: barrels lost their `DamageEvent` buffer, which froze the loops. `HitCollisionOwner` now adds it through `IEntitySetup`, which `GameObjectEntity` calls each time it creates the entity.
+  - Fixed: SubScenes weren't registered with the new world, so there were no baked spawn points and the character fell out of the level from (0, 0.2, 0). `LevelManager.AreSubScenesLoaded` registers them again.
+  - Fixed: the barrels' colliders kept pointing to their old entity (`HitCollision.owner`), so a barrel exploding next to another one froze the loops. `DestructiblePropPresentation` now sets the link in `SetupEntity`.
+  - Same pattern, not checked: `CapturePoint` and `Character` also use their entity in `OnEnable`.
+
+- **In the Editor, starting a game loop while another runs fails.** `client localhost` during preview throws `Attempting to add system 'DestroyDespawning' which has already been added to world` from the `GameWorld` constructor, and `Game` falls back to no loop at all. The Editor allows several loops at once, but every `GameWorld` uses the one default ECS world. Workaround: run `boot` first, or repeat the command once the loops are gone. Found 2026-12-29.
+
+- **SubScenes: the home-base spawn points of all three levels are baked (2026-12-29), capture-point spawns are not.** They live in `<level>_Entities.unity`. The capture-point spawns (team -1) still use `SpawnPoint` GameObjects, so `GameModeSystemServer.GetRandomSpawnTransform` and `PreviewGameMode.FindSpawnTransform` read both kinds. The home-base lookup no longer needs the GameObject path for these levels; keep it only if new levels may place `SpawnPoint` outside a SubScene. The capture-point spawns have to wait until `CapturePoint` is baked, because its `spawns` array references them.
+  - Server camera spots are baked too (2026-12-29). `ServerCameraSystem` reads only the baked `ServerCameraSpotData`, so a `ServerCameraSpot` placed outside a SubScene has no effect.
+  - Next candidates: `DamageArea` (15; needs a box check instead of PhysX triggers; 6 of them sit inside elevator and furnace objects), then `CapturePoint` with its spawns (needs network ids for baked scene entities). `Spin`, teleporters and barrels need entity rendering, which the project doesn't have.
+  - `debug.servercam_shots` can overwrite its own files at low frame rates, because several shots fall in one frame and get the same name.
+  - Levels ship as AssetBundles, which needs two workarounds: `LevelSubSceneBuildAdditions` adds the levels' SubScenes to the player build, and `LevelManager.RestoreSubSceneReference` repairs the SubScene reference that the Editor clears when a level comes from a bundle. Both can go if levels move into the player build.
+  - A SubScene that fails to load logs `SubScene failed to load` and does not block the level. Players then spawn at (0, 0.2, 0).
+
+
+## Removing ComponentDataProxy and GameObjectEntity
+
+Goal: get rid of both. Proxies can go on 6000.3: the MonoBehaviour implements `IEntitySetup` (`ECS/IEntitySetup.cs`) and adds its own data. `GameObjectEntity` can shrink now, but objects that stay GameObjects (characters, weapons, projectiles, barrels) need it until Unity 7, where a GameObject has its own entity.
+- Converted (2026-12-29): `HitCollisionOwner`, and the character's `CharacterPredicted`, `CharacterReplicated`, `CharacterInterpolated`, `HealthState`, `DamageHistory` and `RagdollState` (`Character.SetupEntity` adds their data).
+- Converted (2026-12-30): `UserCommandComponent` (added by `Character` and `SpectatorCam`), `DestructablePropReplicatedState` (added by `DestructiblePropPresentation`), `SpectatorCam`, `Movable` and `TeleporterPresentation`. The unused `PresentationOwner` proxy is deleted. Only `ReplicatedEntity` is left. It holds real prefab data (`assetGuid`) and the scene objects' `netID`, and has its own Editor code. After it, `ComponentDataProxy`, `ComponentDataProxyBase` and their handling in `GameObjectEntity` can be deleted.
+- `GameMode` is a pure entity since 2026-12-30: `GameModeEntityFactory` creates it with `GameModeData`, and the prefab is gone. Strings are `FixedString64Bytes` (61 bytes of UTF-8), sent without allocating by `NetworkWriter.WriteString(name, FixedString64Bytes)` and `NetworkReader.ReadFixedString64()`.
+- `PlayerState` is a pure entity too since 2026-12-30: `PlayerStateEntityFactory` creates it with `PlayerStateData` and `PlayerCharacterControl`, and the prefab is gone. Game code holds the player's `Entity` (`ClientInfo.player`, `LocalPlayer.playerEntity`). Next: `CapturePoint` baked into the SubScenes.
+- Player names and other text from users must be copied with `CopyFromTruncated`; assigning a longer string to a FixedString throws.
+- `GameModeSystemServer.GetComponentRef<T>` gives direct access to component data. Don't use the reference after a structural change.
+- `CapturePoint`'s `debug.capture` code runs every frame in the Editor and sets the capture animation to 0 by default, so the animation probably never shows with the Editor as client. Not checked.
+- Proxies are never added to the entity as objects, so `HasComponent<SomeProxy>` is always false and `GetComponentObject<SomeProxy>` returns null. Use the data struct. To despawn, call `GameWorld.RequestDespawn(entity)`, which also removes the GameObject.
+- Keep prefab values with `[FormerlySerializedAs("m_SerializedData")]`, and rebuild every bundle that contains the prefab.
+
+## Managed component access deprecation (Entities, "first deprecated in 6.6")
+
+`AddComponentObject`/`GetComponentObject`/`SetComponentObject` are deprecated and will be removed. Entities 1.5.0 here doesn't warn yet. The whole hybrid layer depends on them: `GameObjectEntity` ([GameObjectEntity.cs:81](../Assets/Scripts/Game/Entity/GameObjectEntity.cs)) adds every MonoBehaviour on an entity's GameObject as a managed component, and systems then read 42 MonoBehaviour types at about 189 sites (86 `GetComponentObject`, 28 `UnityEngineComponent<T>` queries, 34 `ToComponentArray`, plus queries naming MonoBehaviour types). Heaviest: `Character`, `PlayerState`, `CharacterPresentationSetup`. Counted 2026-12-15.
+Options, cheapest first:
+- Ignore it until an Editor upgrade actually removes the APIs; deprecation is warnings only.
+- Isolate: route all managed access through one helper layer, so the deprecated calls live in one file. A few hours, no behaviour change.
+- Own the bridge: replace `AddComponentObject` with the project's own entity → components table behind those helpers. A few days. Filters like `WithNone<DespawningEntity>` then have to be applied by hand (ties into the despawn audit), and the table is a static that must be reset (ties into CoreCLR readiness).
+- Proper conversion: data-style MonoBehaviours become unmanaged `IComponentData` with `UnityObjectRef<T>`, and presentation MonoBehaviours are updated outside ECS. Weeks, can be incremental.
+
+Spike done 2026-12-15 on `Spin`, and it works. `ECS/ManagedRef.cs` adds `ManagedRef<T>` (an unmanaged component holding `UnityObjectRef<T>`) plus a typed binding table. `GameObjectEntity` adds `ManagedRef<T>` instead of the managed component for listed types, and `SpinSystem` queries `RefRO<ManagedRef<Spin>>`. Results: 89/89 spinners resolved to the right objects with no managed `Spin` left on entities; registered as a 4-byte unmanaged type with `HasUnityObjectRefs`, so asset GC rooting applies; no GC allocation in `SpinSystem`; cost comparable to `GetComponentObject` (176 vs 186 ns per random access in the Editor). Each migrated type needs a binding entry and a `RegisterGenericComponentType` line; a test should check the two lists stay in sync.
+
+Converted so far: `Spin`, and since 2026-12-29 `Fan`, `Twist` and `TranslateScale`. `InitializeComponentGroupSystem` and `DeinitializeComponentGroupSystem` now ask `ManagedRefTypes.GetComponentType<T>()` which component to query, so they work with both converted and unconverted types. `InitializeComponentSystem<T>` still reads managed components.
+This is a hard requirement for Unity 7: managed component access gives warnings in 6.6, compile errors in 6.7, and is removed in 7.0. Do small types first, and `Character` last.
+
+## CoreCLR readiness (statics surviving Play mode)
+
+Assessed 2026-12-15 by static inventory only, not yet run. Without a domain reload between Play sessions (CoreCLR, or today's "Enter Play Mode Options → Do not reload Domain"), static state carries over. Most of the ~112 runtime mutable statics are harmless scratch buffers or lookup tables, and most registries, native containers and the `GameDebug` log hook are already torn down properly. Known problems:
+- **`Console` (blocker):** `Console.Shutdown` doesn't reset `s_ConsoleUI`, `s_Commands` or the pending-command state. On the second session, `Console.Init`'s `GameDebug.Assert(s_ConsoleUI == null)` throws, so `Game.Awake` fails. `Game`'s own commands (`serve`, `preview`, `quit`, …) are never removed and stay bound to the destroyed `Game`. The game loops already remove theirs by tag.
+- **`ConfigVar`:** `s_Initialized` skips `Init` on later sessions, so values changed in one session (console, cfg files) and `DirtyFlags` carry over. Decide whether to reset to defaults on startup.
+- **`SimpleBundleManager.m_levelBundles`:** never cleared. Check whether bundles survive Play mode exit in the Editor.
+- **Lower risk:** `GraphVisualizerClient.s_Instance` (plugin), `ReplicatedEntity.netGuidMap` (stale entries get overwritten), `Game.game` and friends (Unity's null check covers destroyed objects), `LoadSpinner.isLoading` (can stick if Play mode exits mid-load).
+- **Outside the static issue:** editor tools reflect into Unity internals (`HotKeys`, `CutAndPaste`, `MultiInspector`, `HubOpenProjectAuditor`). Expect breakage from Unity version changes rather than CoreCLR as such. `BuildTools`' IL2CPP→Mono flip will need updating for the new backend.
+- **Cheapest validation:** enable "Do not reload Domain" in the current Editor and play twice; it reproduces the CoreCLR static behaviour today.
+
+## Small bugs
+
+- **`spawnbox` stops the server.** `movableBoxPrototype` has never been assigned on `Game.prefab`, so `MovableSystemServer.Update` gets an exception. In a player, any connected client can trigger it with `runatserver "spawnbox 1"`. Assigning `MovableCube.prefab` fixes it (it works when set at runtime, and the box is already in the registry), or remove the command. Found 2026-12-30.
+
+## GC / CPU
+
+- `HandleServerProjectileRequests` (`Game/Modules/Projectile/ProjectileSystemsServer.cs`) allocates `new ProjectileRequest[...]` every tick, even when empty (~32 B/tick). Add an early-out.
+- Server capture (2026-11-17): allocation bursts of 0.5–5.6 MB every ~5 s on .NET thread-pool threads with no markers. Probably Editor tooling, not the game. Re-capture with GC.Alloc call stacks to confirm.
+
+## GPU (parked)
+
+Rendering is ~70%+ of the frame on Apple silicon and GPU-bound. Starting points when we come back to it:
+- Force a lower resolution to confirm the frame is pixel-bound.
+- Check that `HDDynamicResolution` isn't driven twice (it's on both `Game.prefab` and `PlayerCamera.prefab`).
+- Rendering Debugger per-pass GPU timings.
+- SSGI / SSR / volumetrics cost.
+- Forward vs deferred.
+- Doors/lamps shadow batching.
+
+## Networking
+
+- **Snapshots that arrive out of order are still processed** (`NetworkClient.ReadSnapshot`, see its TODOs). A late snapshot can bring back an entity that a newer one already despawned. Found by reading the code while fixing the "Unable to find baseline" assert (2026-12-29); not reproduced. Simply dropping late snapshots isn't enough, because they have already been acked and the server may use them as a baseline.
+
+## Repo hygiene
+- **Some Editor saves of `Level_01_Gameplay.unity` regenerate three embedded textures** (the save on 2026-12-29 did not, trigger unknown). Three `Small_Emitter_PositionMap` Texture2D objects (16x1, embedded in the scene, referenced by VFX prefab-instance overrides) get new fileIDs on each save with identical data, so any scene commit carries ~400 lines of id churn. Find which VFX property creates them and turn it into a texture asset, so the scene stops owning generated textures.
+- **Scenes (and `Assets/**/*.asset`) are in Git LFS, which also cancels Smart Merge.** `.gitattributes` line 27 gives `*.unity` the `unity-yaml` attributes (`merge=unityyamlmerge`), but line 59 (`**/Assets/**/*.unity filter=lfs diff=lfs merge=lfs -text`) wins. So scene diffs show only LFS pointers, scenes can't be staged by hunk, and merges never use UnityYAMLMerge. Fix going forward: drop the LFS line for `*.unity` and re-add the scenes (history stays in LFS). Smart Merge also needs a `unityyamlmerge` merge driver in each clone's git config; it is not configured on this machine, so git would use its normal text merge until then. `*_Entities.unity` (entity SubScenes) already opt out of LFS. `git lfs migrate export` would also convert history, but rewrites every commit.
+
+- `ProfilerCaptures/` isn't git-ignored (one capture is 458 MB).
+- `*.slnx` isn't git-ignored.
+- Older items to re-check: grenade asset-load failure loop, pipe prefab, `packages-lock.json`, `Editor.meta`.
+
+## Decided to leave alone
+
+- `HDDynamicResolution` per-frame allocation: debug/dev only.
+- Standalone IL2CPP → Mono scripting-backend flip in BuildTools: leave until the Unity 7 CoreCLR switch.
