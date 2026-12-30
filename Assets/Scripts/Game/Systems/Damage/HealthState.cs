@@ -46,9 +46,3 @@ public struct HealthStateData : IComponentData, IReplicatedComponent
         }
     }
 }
-
-
-public class HealthState : ComponentDataProxy<HealthStateData>
-{
-    
-}

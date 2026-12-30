@@ -132,6 +132,3 @@ public struct CharacterPredictedData : IComponentData, IPredictedComponent<Chara
     }        
 #endif    
 }
-
-public class CharacterPredicted : ComponentDataProxy<CharacterPredictedData>
-{}

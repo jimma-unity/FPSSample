@@ -41,8 +41,3 @@ public struct DamageHistoryData : IComponentData, IReplicatedComponent
         inflictedDamage.Deserialize(ref reader, context.tick);
     }
 }
-
-public class DamageHistory : ComponentDataProxy<DamageHistoryData>
-{
-}
-

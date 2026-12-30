@@ -39,7 +39,3 @@ public struct CharacterReplicatedData : IComponentData, IReplicatedComponent
         return Entity.Null;
     }
 }
-
-public class CharacterReplicated : ComponentDataProxy<CharacterReplicatedData>
-{
-}

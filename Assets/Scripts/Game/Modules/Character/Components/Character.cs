@@ -4,9 +4,9 @@ using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 
-[RequireComponent(typeof(HealthState))]
+[RequireComponent(typeof(GameObjectEntity))]
 [DisallowMultipleComponent]
-public class Character : MonoBehaviour
+public class Character : MonoBehaviour, IEntitySetup
 {
     [NonSerialized] public float eyeHeight = 1.8f;
     [NonSerialized] public FixedString64Bytes characterName;
@@ -24,6 +24,16 @@ public class Character : MonoBehaviour
     [NonSerialized] public Collider groundCollider; 
     [NonSerialized] public Vector3 groundNormal;
     
+    public void SetupEntity(EntityManager entityManager, Entity entity)
+    {
+        entityManager.AddComponentData(entity, new CharacterPredictedData());
+        entityManager.AddComponentData(entity, new CharacterReplicatedData());
+        entityManager.AddComponentData(entity, new CharacterInterpolatedData());
+        entityManager.AddComponentData(entity, new HealthStateData());
+        entityManager.AddComponentData(entity, new DamageHistoryData());
+        entityManager.AddComponentData(entity, new RagdollStateData());
+    }
+
     public void TeleportTo(Vector3 position, Quaternion rotation)
     {
         m_TeleportPending = true;

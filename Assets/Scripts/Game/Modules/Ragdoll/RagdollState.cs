@@ -25,8 +25,3 @@ public struct RagdollStateData : IComponentData, IReplicatedComponent
         impulse = reader.ReadVector3Q();
     }
 }
-
-public class RagdollState : ComponentDataProxy<RagdollStateData>
-{
-    
-}

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Unity.Entities;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 [Flags]
 public enum HitCollisionFlags
@@ -22,19 +23,15 @@ public struct HitCollisionOwnerData : IComponentData
 
 
 [DisallowMultipleComponent]
-public class HitCollisionOwner : ComponentDataProxy<HitCollisionOwnerData>
+[RequireComponent(typeof(GameObjectEntity))]
+public class HitCollisionOwner : MonoBehaviour, IEntitySetup
 {
-    protected override void OnEnable()
+    [FormerlySerializedAs("m_SerializedData")]
+    public HitCollisionOwnerData initialData;
+
+    public void SetupEntity(EntityManager entityManager, Entity entity)
     {
-        base.OnEnable();
-        
-        // Make sure damage event buffer is created
-        // TODO (mogensh) create DamageEvent buffer using monobehavior wrapper (when it is available) 
-        var goe = GetComponent<GameObjectEntity>();
-        if (goe != null && goe.World != null)
-        {
-            goe.EntityManager.AddBuffer<DamageEvent>(goe.Entity);
-        }
-        
+        entityManager.AddComponentData(entity, initialData);
+        entityManager.AddBuffer<DamageEvent>(entity);
     }
 }

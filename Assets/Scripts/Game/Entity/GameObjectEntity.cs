@@ -162,6 +162,13 @@ namespace Unity.Entities
                 }
             }
 
+            // After the loop above, so that all other components are in place
+            for (var i = 0; i != componentsCache.Count; i++)
+            {
+                if (componentsCache[i] is IEntitySetup setup)
+                    setup.SetupEntity(entityManager, entity);
+            }
+
             componentTypes.Dispose();
             return entity;
         }

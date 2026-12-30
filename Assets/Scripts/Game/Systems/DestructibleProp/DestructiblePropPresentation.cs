@@ -6,7 +6,7 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Random = System.Random;
 
-public class DestructiblePropPresentation : MonoBehaviour
+public class DestructiblePropPresentation : MonoBehaviour, IEntitySetup
 {
     [Serializable]
     public class ShatterSettings
@@ -29,17 +29,17 @@ public class DestructiblePropPresentation : MonoBehaviour
     
     [NonSerialized] public bool triggered;
 
-    void OnEnable()
+    public void SetupEntity(EntityManager entityManager, Entity entity)
     {
         // TODO (mogensh) we can't setup entity references from prefabs, so we hardcode hitcollision ref to hitcollisionowner here
-        var goe = GetComponent<GameObjectEntity>();
-        if (goe.EntityManager.HasComponent<HitCollisionOwnerData>(goe.Entity))
+        // Checks the MonoBehaviour, because HitCollisionOwner may add its data to the entity after this
+        if (TryGetComponent<HitCollisionOwner>(out _))
         {
             foreach (var coll in collision)
             {
                 var hitColl = coll.GetComponent<HitCollision>();
                 if (hitColl != null)
-                    hitColl.owner = goe.Entity;
+                    hitColl.owner = entity;
             }        
         }
     }

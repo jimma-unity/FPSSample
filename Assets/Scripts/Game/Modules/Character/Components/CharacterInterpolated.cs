@@ -179,6 +179,3 @@ public struct CharacterInterpolatedData : IInterpolatedComponent<CharacterInterp
         return strBuilder.ToString();
     }
 }
-
-public class CharacterInterpolated : ComponentDataProxy<CharacterInterpolatedData>
-{}
