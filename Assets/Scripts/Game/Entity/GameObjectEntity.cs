@@ -66,23 +66,6 @@ namespace Unity.Entities
             return entity;
         }
 
-        //@TODO: is this used? deprecate?
-        public static void AddToEntity(EntityManager entityManager, GameObject gameObject, Entity entity)
-        {
-            var components = gameObject.GetComponents<Component>();
-
-#pragma warning disable 618 // remove once ComponentDataProxyBase is removed
-            for (var i = 0; i != components.Length; i++)
-            {
-                var component = components[i];
-                if (component == null || component is ComponentDataProxyBase || component is GameObjectEntity || component.IsComponentDisabled())
-                    continue;
-
-                entityManager.AddComponentObject(entity, component);
-            }
-#pragma warning restore 618
-        }
-
         void Initialize()
         {
             DefaultWorldInitialization.DefaultLazyEditModeInitialize();
@@ -116,18 +99,6 @@ namespace Unity.Entities
             BindingFlags.NonPublic | BindingFlags.Instance
         );
 
-        public static void CopyAllComponentsToEntity(GameObject gameObject, EntityManager entityManager, Entity entity)
-        {
-#pragma warning disable 618 // remove once ComponentDataProxyBase is removed
-            foreach (var proxy in gameObject.GetComponents<ComponentDataProxyBase>())
-            {
-                var type = proxy.GetComponentType();
-                entityManager.AddComponent(entity, type);
-                proxy.UpdateComponentData(entityManager, entity);
-            }
-#pragma warning restore 618
-        }
-		
         /////////////// JAPA
         internal static unsafe Entity CreateGameObjectEntity(EntityManager entityManager, GameObject gameObject,
             List<UnityEngine.Component> componentsCache)
@@ -148,12 +119,7 @@ namespace Unity.Entities
             for (var i = 0; i != componentsCache.Count; i++)
             {
                 var com = componentsCache[i];
-                var componentDataProxy = com as ComponentDataProxyBase;
-                if (componentDataProxy != null)
-                {
-                    componentDataProxy.UpdateComponentData(entityManager, entity);
-                }
-                else if (com != null && ManagedRefTypes.TryGet(com.GetType(), out var binding))
+                if (com != null && ManagedRefTypes.TryGet(com.GetType(), out var binding))
                 {
                     binding.Set(entityManager, entity, com);
                 }
@@ -201,9 +167,7 @@ namespace Unity.Entities
                 else if (!component.IsComponentDisabled() && !(component is GameObjectEntity))
                 {
                     ComponentType componentType;
-                    if (component is ComponentDataProxyBase proxy)
-                        componentType = proxy.GetComponentType();
-                    else if (ManagedRefTypes.TryGet(component.GetType(), out var binding))
+                    if (ManagedRefTypes.TryGet(component.GetType(), out var binding))
                         componentType = binding.ComponentType;
                     else
                         componentType = component.GetType();

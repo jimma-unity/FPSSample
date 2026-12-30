@@ -53,17 +53,17 @@ Add new items as they come up; delete them when done or decided against.
   - A SubScene that fails to load logs `SubScene failed to load` and does not block the level. Players then spawn at (0, 0.2, 0).
 
 
-## Removing ComponentDataProxy and GameObjectEntity
+## Removing GameObjectEntity
 
-Goal: get rid of both. Proxies can go on 6000.3: the MonoBehaviour implements `IEntitySetup` (`ECS/IEntitySetup.cs`) and adds its own data. `GameObjectEntity` can shrink now, but objects that stay GameObjects (characters, weapons, projectiles, barrels) need it until Unity 7, where a GameObject has its own entity.
+Goal: get rid of it. `ComponentDataProxy` is already gone (2026-12-30): a MonoBehaviour that needs data on its entity implements `IEntitySetup` (`ECS/IEntitySetup.cs`) and adds it itself. `GameObjectEntity` can shrink now, but objects that stay GameObjects (characters, weapons, projectiles, barrels) need it until Unity 7, where a GameObject has its own entity.
 - Converted (2026-12-29): `HitCollisionOwner`, and the character's `CharacterPredicted`, `CharacterReplicated`, `CharacterInterpolated`, `HealthState`, `DamageHistory` and `RagdollState` (`Character.SetupEntity` adds their data).
-- Converted (2026-12-30): `UserCommandComponent` (added by `Character` and `SpectatorCam`), `DestructablePropReplicatedState` (added by `DestructiblePropPresentation`), `SpectatorCam`, `Movable` and `TeleporterPresentation`. The unused `PresentationOwner` proxy is deleted. Only `ReplicatedEntity` is left. It holds real prefab data (`assetGuid`) and the scene objects' `netID`, and has its own Editor code. After it, `ComponentDataProxy`, `ComponentDataProxyBase` and their handling in `GameObjectEntity` can be deleted.
+- Converted (2026-12-30): `UserCommandComponent` (added by `Character` and `SpectatorCam`), `DestructablePropReplicatedState` (added by `DestructiblePropPresentation`), `SpectatorCam`, `Movable` and `TeleporterPresentation`. The unused `PresentationOwner` proxy is deleted. `ReplicatedEntity` was the last one. It still saves the prefab's `assetGuid` in `m_SerializedData`, and the scene objects' `netID`.
 - `GameMode` is a pure entity since 2026-12-30: `GameModeEntityFactory` creates it with `GameModeData`, and the prefab is gone. Strings are `FixedString64Bytes` (61 bytes of UTF-8), sent without allocating by `NetworkWriter.WriteString(name, FixedString64Bytes)` and `NetworkReader.ReadFixedString64()`.
 - `PlayerState` is a pure entity too since 2026-12-30: `PlayerStateEntityFactory` creates it with `PlayerStateData` and `PlayerCharacterControl`, and the prefab is gone. Game code holds the player's `Entity` (`ClientInfo.player`, `LocalPlayer.playerEntity`). Next: `CapturePoint` baked into the SubScenes.
 - Player names and other text from users must be copied with `CopyFromTruncated`; assigning a longer string to a FixedString throws.
 - `GameModeSystemServer.GetComponentRef<T>` gives direct access to component data. Don't use the reference after a structural change.
 - `CapturePoint`'s `debug.capture` code runs every frame in the Editor and sets the capture animation to 0 by default, so the animation probably never shows with the Editor as client. Not checked.
-- Proxies are never added to the entity as objects, so `HasComponent<SomeProxy>` is always false and `GetComponentObject<SomeProxy>` returns null. Use the data struct. To despawn, call `GameWorld.RequestDespawn(entity)`, which also removes the GameObject.
+- To despawn, call `GameWorld.RequestDespawn(entity)`, which also removes the GameObject.
 - Keep prefab values with `[FormerlySerializedAs("m_SerializedData")]`, and rebuild every bundle that contains the prefab.
 
 ## Managed component access deprecation (Entities, "first deprecated in 6.6")
