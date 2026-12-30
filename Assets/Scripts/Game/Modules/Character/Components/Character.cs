@@ -32,6 +32,7 @@ public class Character : MonoBehaviour, IEntitySetup
         entityManager.AddComponentData(entity, new HealthStateData());
         entityManager.AddComponentData(entity, new DamageHistoryData());
         entityManager.AddComponentData(entity, new RagdollStateData());
+        entityManager.AddComponentData(entity, new UserCommandComponentData());
     }
 
     public void TeleportTo(Vector3 position, Quaternion rotation)

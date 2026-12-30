@@ -21,7 +21,3 @@ public struct DestructablePropReplicatedData : IComponentData, IReplicatedCompon
         destroyedTick = reader.ReadInt32();
     }
 }
-
-public class DestructablePropReplicatedState : ComponentDataProxy<DestructablePropReplicatedData>
-{
-}

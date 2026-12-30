@@ -6,6 +6,7 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Random = System.Random;
 
+[RequireComponent(typeof(GameObjectEntity))]
 public class DestructiblePropPresentation : MonoBehaviour, IEntitySetup
 {
     [Serializable]
@@ -31,6 +32,8 @@ public class DestructiblePropPresentation : MonoBehaviour, IEntitySetup
 
     public void SetupEntity(EntityManager entityManager, Entity entity)
     {
+        entityManager.AddComponentData(entity, new DestructablePropReplicatedData());
+
         // TODO (mogensh) we can't setup entity references from prefabs, so we hardcode hitcollision ref to hitcollisionowner here
         // Checks the MonoBehaviour, because HitCollisionOwner may add its data to the entity after this
         if (TryGetComponent<HitCollisionOwner>(out _))

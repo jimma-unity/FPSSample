@@ -38,9 +38,15 @@ public struct MovableData : IComponentData, IInterpolatedComponent<MovableData>
     }
 }
 
+[RequireComponent(typeof(GameObjectEntity))]
 [RequireComponent(typeof(Rigidbody))]
-public class Movable : ComponentDataProxy<MovableData>
+public class Movable : MonoBehaviour, IEntitySetup
 {
+    public void SetupEntity(EntityManager entityManager, Entity entity)
+    {
+        entityManager.AddComponentData(entity, new MovableData());
+    }
+
     public void Start()
     {
         if(Game.GetGameLoop<ServerGameLoop>() == null)

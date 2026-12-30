@@ -37,6 +37,3 @@ public struct UserCommandComponentData: IComponentData, IReplicatedComponent
         resetCommandLookPitch = reader.ReadFloatQ();
     }
 }
-
-public class UserCommandComponent : ComponentDataProxy<UserCommandComponentData>
-{}

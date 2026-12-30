@@ -28,8 +28,15 @@ public struct SpectatorCamData : IComponentData, IReplicatedComponent
 
 
 
-public class SpectatorCam : ComponentDataProxy<SpectatorCamData>
+[RequireComponent(typeof(GameObjectEntity))]
+public class SpectatorCam : MonoBehaviour, IEntitySetup
 {
+    public void SetupEntity(EntityManager entityManager, Entity entity)
+    {
+        entityManager.AddComponentData(entity, new SpectatorCamData());
+        entityManager.AddComponentData(entity, new UserCommandComponentData());
+    }
+
     // Does nothing if the entity is not a spectator cam, or is already being despawned
     public static void RequestDespawn(GameWorld world, EntityCommandBuffer commandBuffer, Entity entity)
     {

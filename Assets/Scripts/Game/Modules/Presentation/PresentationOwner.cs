@@ -19,9 +19,6 @@ public struct PresentationOwnerData : IComponentData
     }
 }
 
-public class PresentationOwner : ComponentDataProxy<PresentationOwnerData>
-{}
-
 
 [DisableAutoCreation]
 public partial class UpdatePresentationOwners : BaseComponentSystem

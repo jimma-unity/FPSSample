@@ -25,7 +25,11 @@ public struct TeleporterPresentationData : IComponentData, IReplicatedComponent
 }
 
 [DisallowMultipleComponent]
-public class TeleporterPresentation : ComponentDataProxy<TeleporterPresentationData>
+[RequireComponent(typeof(GameObjectEntity))]
+public class TeleporterPresentation : MonoBehaviour, IEntitySetup
 {
-    
+    public void SetupEntity(EntityManager entityManager, Entity entity)
+    {
+        entityManager.AddComponentData(entity, new TeleporterPresentationData());
+    }
 }
