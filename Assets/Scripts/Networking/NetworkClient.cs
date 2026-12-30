@@ -722,9 +722,9 @@ public class NetworkClient
                 var id = (int)input.ReadPackedIntDelta(previousId, NetworkConfig.idContext);
                 previousId = id;
 
-                // we may see despawns many times, only handle if we still have the entity
-                GameDebug.Assert(id < entities.Count, "Getting despawn for id {0} but we only know about entities up to {1}", id, entities.Count);
-                if (entities[id].type == null)
+                // We may see despawns many times, and also for entities we never got the spawn for (if they were
+                // spawned and despawned while our acks were on the way). Only handle if we have the entity
+                if (id >= entities.Count || entities[id].type == null)
                     continue;
 
                 var entity = entities[id];

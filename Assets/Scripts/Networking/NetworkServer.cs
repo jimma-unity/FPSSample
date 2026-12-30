@@ -254,11 +254,11 @@ unsafe public class NetworkServer
         foreach (var pair in m_Connections)
         {
             var c = pair.Value;
-            // If a client is so far behind that we have to send non-baseline updates to it
-            // there is no reason to keep despawned entities around for this clients sake
-            if (m_ServerSequence - c.maxSnapshotAck >= NetworkConfig.snapshotDeltaCacheSize - 2) // -2 because we want 3 baselines!
-                continue;
-            var acked = c.maxSnapshotAck;
+            // If a client is so far behind that we have to send non-baseline updates to it, we only need to keep
+            // entities that were despawned recently: an ack that is still on its way can be new enough to be used as
+            // baseline, and then the client must be told about everything that was despawned since.
+            var oldestUsableBaseline = m_ServerSequence - (NetworkConfig.snapshotDeltaCacheSize - 2) + 1; // -2 because we want 3 baselines!
+            var acked = Mathf.Max(c.maxSnapshotAck, oldestUsableBaseline);
             if (acked < minClientAck)
                 minClientAck = acked;
         }
@@ -955,7 +955,7 @@ unsafe public class NetworkServer
                 //  1.    S-------D                                                  IGNORE
                 //  2.    S------------------D                                       SEND DESPAWN
                 //  3.    S-------------------------------------D                    SEND UPDATE
-                //  4.                        S-----D                                IGNORE
+                //  4.                        S-----D                                SEND DESPAWN (see below)
                 //  5.                        S-----------------D                    SEND SPAWN + UPDATE
                 //  6.                                         S----------D          INVALID (FUTURE)
                 //
@@ -963,14 +963,16 @@ unsafe public class NetworkServer
                 if (despawned && entity.despawnSequence <= baseline)
                     continue;                               // case 1: ignore
 
-                if(despawned && !spawnedSinceBaseline)
+                if (despawned)
                 {
-                    server.m_TempDespawnList.Add(id);       // case 2: despawn
+                    // case 2 and 4: despawn
+                    // In case 4 the client may have received the spawn even though we haven't got the ack yet, so it
+                    // must be told. If it never got the spawn it ignores the despawn. Without a baseline we send no
+                    // despawns; the client then prunes all entities that are not in the spawn list.
+                    if (haveBaseline)
+                        server.m_TempDespawnList.Add(id);
                     continue;
                 }
-
-                if (spawnedSinceBaseline && despawned)
-                    continue;                               // case 4: ignore
 
                 if(spawnedSinceBaseline)
                     server.m_TempSpawnList.Add(id);         // case 5: send spawn + update

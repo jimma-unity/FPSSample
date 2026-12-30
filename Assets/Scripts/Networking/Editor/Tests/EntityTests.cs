@@ -254,6 +254,149 @@ namespace NetcodeTests
             server.Shutdown();
         }
 
+        // An entity that is despawned before the client's ack of its spawn has reached the server. The client did
+        // get the spawn, so it has to be told about the despawn. (It used to keep the entity and assert with
+        // "Unable to find baseline for seq ..." because the baseline is from before the entity existed)
+        [Test]
+        public void GameTests_DespawnBeforeSpawnIsAcked()
+        {
+            TestTransport.Reset();
+
+            TestGameServer server = new TestGameServer();
+            TestGameClient client = new TestGameClient(2);
+            var survivor = server.SpawnEntity<MyEntity>(-1);
+
+            // Get past the handshake, so that snapshots are sent relative to a baseline
+            for (int i = 0; i < 10; ++i)
+            {
+                server.Update();
+                client.Update();
+            }
+
+            var shortLived = server.SpawnEntity<MyEntity>(-1);
+            try
+            {
+                // The client receives everything but its acks don't get through
+                NetworkClient.clientBlockOut.Value = "1";
+
+                server.Update();
+                client.Update();
+                Assert.IsTrue(client.world.entities.ContainsKey(shortLived.id), "client should have received the spawn");
+
+                server.DespawnEntity(shortLived);
+                for (int i = 0; i < 3; ++i)
+                {
+                    server.Update();
+                    client.Update();
+                    Assert.IsFalse(client.world.entities.ContainsKey(shortLived.id), "client should have received the despawn");
+                    server.world.AssertReplicatedToClient(client.world, server.clients[0]);
+                }
+            }
+            finally
+            {
+                NetworkClient.clientBlockOut.Value = "0";
+            }
+
+            // Acks get through again
+            for (int i = 0; i < 10; ++i)
+            {
+                server.Update();
+                client.Update();
+                server.world.AssertReplicatedToClient(client.world, server.clients[0]);
+            }
+            Assert.AreEqual(1, client.world.entities.Count);
+            Assert.IsTrue(client.world.entities.ContainsKey(survivor.id));
+        }
+
+        // The same, but the client lost the snapshots with the spawn, so it is told to
+        // despawn an entity it has never heard of
+        [Test]
+        public void GameTests_DespawnOfEntityClientNeverReceived()
+        {
+            TestTransport.Reset();
+
+            TestGameServer server = new TestGameServer();
+            TestGameClient client = new TestGameClient(2);
+            var survivor = server.SpawnEntity<MyEntity>(-1);
+
+            for (int i = 0; i < 10; ++i)
+            {
+                server.Update();
+                client.Update();
+            }
+
+            var shortLived = server.SpawnEntity<MyEntity>(-1);
+            try
+            {
+                // Nothing gets through to the client
+                NetworkClient.clientBlockIn.Value = "-1";
+
+                server.Update();
+                client.Update();
+                server.DespawnEntity(shortLived);
+                server.Update();
+                client.Update();
+            }
+            finally
+            {
+                NetworkClient.clientBlockIn.Value = "0";
+            }
+
+            for (int i = 0; i < 10; ++i)
+            {
+                server.Update();
+                client.Update();
+                server.world.AssertReplicatedToClient(client.world, server.clients[0]);
+            }
+            Assert.AreEqual(1, client.world.entities.Count);
+            Assert.IsTrue(client.world.entities.ContainsKey(survivor.id));
+        }
+
+        // A client hangs long enough for the server to stop using its last ack as a baseline. When it wakes up it
+        // acks the snapshots that were waiting for it, and those are recent enough to be a baseline again. So the
+        // server must still remember what was despawned since then. (It used to recycle the entity while the client
+        // was too far behind, so the client kept it forever)
+        [Test]
+        public void GameTests_DespawnWhileClientHangs()
+        {
+            TestTransport.Reset();
+
+            TestGameServer server = new TestGameServer();
+            TestGameClient client = new TestGameClient(2);
+            var survivor = server.SpawnEntity<MyEntity>(-1);
+
+            for (int i = 0; i < 10; ++i)
+            {
+                server.Update();
+                client.Update();
+            }
+
+            var shortLived = server.SpawnEntity<MyEntity>(-1);
+
+            // Client hangs. The server sends snapshots until it has 64 packages without an ack
+            for (int i = 0; i < 80; ++i)
+                server.Update();
+
+            // The client won't get any snapshot from after the despawn until it has acked something
+            server.DespawnEntity(shortLived);
+
+            // Last ack is now more than snapshotDeltaCacheSize old
+            for (int i = 0; i < 60; ++i)
+                server.Update();
+
+            // Client wakes up
+            for (int i = 0; i < 10; ++i)
+            {
+                client.Update();
+                server.Update();
+            }
+            client.Update();
+
+            server.world.AssertReplicatedToClient(client.world, server.clients[0]);
+            Assert.AreEqual(1, client.world.entities.Count);
+            Assert.IsTrue(client.world.entities.ContainsKey(survivor.id));
+        }
+
         [Test]
         public void GameTests_AfterNonBaselineNewEntityTypeInSameSlot()
         {
