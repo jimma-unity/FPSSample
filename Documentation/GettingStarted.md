@@ -102,6 +102,7 @@ Command | Function
 --- | --- 
 `help` | Show list of all commands
 `serve <levelname>` | Enter servermode with the named level
+`load <levelname>` | On a running server: change to another level. Connected clients follow. The game mode stays the same (`game.modename`)
 `connect <host>` | Enter client mode and connect to host
 `preview <levelname>` | Enter preview mode for testing levelname
 `nextchar` | Toggles character

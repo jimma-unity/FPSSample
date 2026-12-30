@@ -721,9 +721,23 @@ public class Game : MonoBehaviour
 
     void ShutdownGameLoops()
     {
-        foreach (var gameLoop in m_gameLoops)
-            gameLoop.Shutdown();    
-        m_gameLoops.Clear();   
+        while (m_gameLoops.Count > 0)
+        {
+            var gameLoop = m_gameLoops[0];
+            try
+            {
+                gameLoop.Shutdown();
+            }
+            catch (System.Exception e)
+            {
+                // Carry on, so that the other loops are shut down as well and this one isn't shut down twice
+                GameDebug.LogError(gameLoop.GetType().Name + " failed to shut down: " + e);
+            }
+            m_gameLoops.Remove(gameLoop);
+        }
+
+        // The error belonged to a loop that is gone now, so new ones can run
+        m_ErrorState = false;
     }
     
     void CmdPreview(string[] args)
@@ -740,7 +754,23 @@ public class Game : MonoBehaviour
 
     void CmdLoad(string[] args)
     {
-        LoadLevel(args[0]);
+        if (args.Length == 0)
+        {
+            Console.Write("Usage: load <level>");
+            return;
+        }
+
+        // A running game loop has to clean up its entities and tell its clients before the level changes
+        var serverGameLoop = GetGameLoop<ServerGameLoop>();
+        if (serverGameLoop != null)
+            serverGameLoop.CmdLoad(args);
+        else if (m_gameLoops.Count > 0)
+        {
+            Console.Write("Can't load a level while " + m_gameLoops[0].GetType().Name + " is running. Use 'boot' first.");
+            return;
+        }
+        else
+            LoadLevel(args[0]);
         Console.SetOpen(false);
     }
 

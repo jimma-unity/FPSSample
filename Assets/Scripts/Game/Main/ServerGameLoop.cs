@@ -367,7 +367,6 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
 
         GameDebug.Log("Network server initialized");
 
-        Console.AddCommand("load", CmdLoad, "Load a named scene", this.GetHashCode());
         Console.AddCommand("unload", CmdUnload, "Unload current scene", this.GetHashCode());
         Console.AddCommand("respawn", CmdRespawn, "Respawn character (usage : respawn playername|playerId)", this.GetHashCode());
         Console.AddCommand("servername", CmdSetServerName, "Set name of the server", this.GetHashCode());
@@ -391,14 +390,21 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
         GameDebug.Log("ServerGameState shutdown");
         Console.RemoveCommandsWithTag(this.GetHashCode());
 
-        m_StateMachine.Shutdown();
-        m_NetworkServer.Shutdown();
+        try
+        {
+            m_StateMachine.Shutdown();
+        }
+        finally
+        {
+            // Always free the port and the world, otherwise no new server can start after an error
+            m_NetworkServer.Shutdown();
 
-        m_NetworkTransport.Shutdown();
-        Game.game.levelManager.UnloadLevel();
+            m_NetworkTransport.Shutdown();
+            Game.game.levelManager.UnloadLevel();
 
-        m_GameWorld.Shutdown();
-        m_GameWorld = null;
+            m_GameWorld.Shutdown();
+            m_GameWorld = null;
+        }
     }
 
     public void Update()
@@ -575,6 +581,9 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
         {
             m_serverGameWorld.HandleClientConnect(pair.Value);
         }
+
+        // Don't simulate the time spent loading
+        m_nextTickTime = Game.frameTime;
     }
 
     Dictionary<int, int> m_TickStats = new Dictionary<int, int>();
@@ -643,6 +652,7 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
     {
         m_serverGameWorld.Shutdown();
         m_serverGameWorld = null;
+        m_performLateUpdate = false;
 
         // Players belong to the level. They are created again when the next one is active
         foreach (var pair in m_Clients)
@@ -679,10 +689,25 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
             return;
         }
 
-        m_RequestedGameMode = gamemode;
-        Game.game.levelManager.LoadLevel(levelname);
+        if (m_StateMachine.CurrentState() == ServerState.Loading)
+        {
+            GameDebug.Log("ERROR : Cannot load level : " + levelname + ". Still loading : " + Game.game.levelManager.currentLevel.name);
+            return;
+        }
 
+        m_RequestedGameMode = gamemode;
+
+        var hadLevel = m_StateMachine.CurrentState() == ServerState.Active;
         m_StateMachine.SwitchTo(ServerState.Loading);
+        if (hadLevel)
+        {
+            // Start the next level with a new world, so that no entities or systems are left from the old one
+            m_GameWorld.Shutdown();
+            m_GameWorld = new GameWorld("ServerWorld");
+        }
+
+        if (!Game.game.levelManager.LoadLevel(levelname))
+            m_StateMachine.SwitchTo(ServerState.Idle);
     }
 
     void UnloadLevel()
@@ -700,7 +725,8 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
             Console.Write("Invalid argument to servername (usage : servername name)");
     }
 
-    void CmdLoad(string[] args)
+    // Called by the "load" command in Game
+    public void CmdLoad(string[] args)
     {
         if (args.Length == 1)
             LoadLevel(args[0]);

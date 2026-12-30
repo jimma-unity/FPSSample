@@ -247,6 +247,14 @@ namespace NetcodeTests
         }
 
         [Test]
+        public void NetworkServer_CanShutDownTwice()
+        {
+            var server = new NetworkServer(new TestTransport("127.0.0.1", 1));
+            server.Shutdown();
+            server.Shutdown();
+        }
+
+        [Test]
         public void GameTests_AfterNonBaselineNewEntityTypeInSameSlot()
         {
             TestTransport.Reset();

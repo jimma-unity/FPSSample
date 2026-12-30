@@ -137,10 +137,12 @@ public class LevelManager
         if (currentLevel == null)
             return;
 
+        // LevelManager.Update won't get to fade back in for a level that hasn't finished loading
         if (currentLevel.state == LevelState.Loading)
-            throw new NotImplementedException("TODO : Implement unload during load");
+            Game.game.BlackFade(false);
 
         // TODO : Load empty scene for now
+        // If the level is still loading, Unity finishes that first and then replaces it
         SceneManager.LoadScene(1);
 
         SimpleBundleManager.ReleaseLevelAssetBundle(currentLevel.name);
@@ -190,7 +192,15 @@ public class LevelManager
 #if UNITY_EDITOR
             if (!subScene.SceneGUID.IsValid)
                 RestoreSubSceneReference(subScene);
-
+#endif
+            // SubScenes add themselves to the ECS world in OnEnable. If the world was replaced while the scene stayed open
+            // (see GameWorld.Shutdown), the new world doesn't know them yet.
+            if (subScene.SceneGUID.IsValid && SceneSystem.GetSceneEntity(world.Unmanaged, subScene.SceneGUID) == Entity.Null)
+            {
+                subScene.enabled = false;
+                subScene.enabled = true;
+            }
+#if UNITY_EDITOR
             // A SubScene that is open for editing is baked live and never reports as loaded
             if (subScene.IsLoaded)
                 continue;

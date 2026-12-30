@@ -110,10 +110,16 @@ unsafe public class NetworkServer
 
     public void Shutdown()
     {
+        // Freeing the buffers twice corrupts memory and crashes
+        if (m_Prediction == null)
+            return;
+
         UnsafeUtility.Free(m_Prediction, Unity.Collections.Allocator.Persistent);
+        m_Prediction = null;
         for (int i = 0; i < m_Snapshots.Length; ++i)
         {
             UnsafeUtility.Free(m_Snapshots[i].data, Unity.Collections.Allocator.Persistent);
+            m_Snapshots[i].data = null;
         }
     }
 

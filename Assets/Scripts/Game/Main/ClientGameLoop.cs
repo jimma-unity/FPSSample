@@ -747,6 +747,10 @@ public class ClientGameLoop : Game.IGameLoop, INetworkCallbacks, INetworkClientC
         var level = Game.game.levelManager.currentLevel;
         if (level == null || level.name != m_LevelName)
         {
+            // Only one level can load at a time, so wait for e.g. the menu, which starts loading when we leave a level
+            if (Game.game.levelManager.IsLoadingLevel())
+                return;
+
             if (!Game.game.levelManager.LoadLevel(m_LevelName))
             {
                 m_DisconnectReason = string.Format("could not load requested level '{0}'", m_LevelName);
