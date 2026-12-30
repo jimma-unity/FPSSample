@@ -116,14 +116,6 @@ public class ReplicatedEntityModuleClient : ISnapshotConsumer
         foreach(var id in despawns)
         {
             var entity = m_entityCollection.Unregister(m_world.GetEntityManager(), id);
-
-            if (m_world.GetEntityManager().HasComponent<ReplicatedEntity>(entity))
-            {
-                var replicatedEntity = m_world.GetEntityManager().GetComponentObject<ReplicatedEntity>(entity);            
-                m_world.RequestDespawn(replicatedEntity.gameObject);
-                continue;
-            }
-            
             m_world.RequestDespawn(entity);
         }
     }

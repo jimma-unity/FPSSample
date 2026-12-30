@@ -144,6 +144,7 @@ public class GameWorld
             var replicatedEntityData = gameObjectEntity.EntityManager.GetComponentData<ReplicatedEntityData>(gameObjectEntity.Entity);
             replicatedEntityData.id = i;
             gameObjectEntity.EntityManager.SetComponentData(gameObjectEntity.Entity,replicatedEntityData);
+            m_gameObjects[gameObjectEntity.Entity] = gameObjectEntity.gameObject;
         }
         m_sceneEntities.AddRange(sceneEntities);
     }
@@ -234,8 +235,15 @@ public class GameWorld
         m_DespawnRequests.Add(entity);
     }
 
+    // Also despawns the GameObject, if the entity was spawned with one
     public void RequestDespawn(Entity entity)
     {
+        if (TryGetGameObject(entity, out var gameObject))
+        {
+            RequestDespawn(gameObject);
+            return;
+        }
+
         m_EntityManager.AddComponent(entity, typeof(DespawningEntity));
         m_DespawnEntityRequests.Add(entity);
         
@@ -257,8 +265,15 @@ public class GameWorld
         }
     }
     
+    // Also despawns the GameObject, if the entity was spawned with one
     public void RequestDespawn(EntityCommandBuffer commandBuffer, Entity entity)
     {
+        if (TryGetGameObject(entity, out var gameObject))
+        {
+            RequestDespawn(gameObject, commandBuffer);
+            return;
+        }
+
         if (m_DespawnEntityRequests.Contains(entity))
         {
             GameDebug.Assert(false, "Trying to request depawn of same gameobject({0}) multiple times",entity);
@@ -278,10 +293,20 @@ public class GameWorld
         }
     }
     
+    bool TryGetGameObject(Entity entity, out GameObject gameObject)
+    {
+        // The GameObject can have been destroyed without a despawn request
+        return m_gameObjects.TryGetValue(entity, out gameObject) && gameObject != null;
+    }
+
     public void ProcessDespawns()
     {
         foreach (var gameObject in m_DespawnRequests)
         {
+            // The GameObject can have been destroyed since the request, e.g. with its scene
+            if (gameObject != null && gameObject.TryGetComponent<GameObjectEntity>(out var gameObjectEntity))
+                m_gameObjects.Remove(gameObjectEntity.Entity);
+
             m_dynamicEntities.Remove(gameObject);
             Object.Destroy(gameObject);
         }
@@ -306,6 +331,9 @@ public class GameWorld
         if (isDynamic)
             m_dynamicEntities.Add(gameObject);
 
+        if (gameObjectEntity != null)
+            m_gameObjects[gameObjectEntity.Entity] = gameObject;
+
         return gameObjectEntity != null ? gameObjectEntity.Entity : Entity.Null;
     }
 
@@ -317,6 +345,9 @@ public class GameWorld
     DestroyDespawning m_destroyDespawningSystem;
 
     List<GameObject> m_dynamicEntities = new List<GameObject>();
+    // GameObjects of spawned and scene entities, so that despawning an entity can remove both. An object that is disabled
+    // and enabled again gets a new entity, which is not in here (e.g. pooled client projectiles, which are never despawned)
+    Dictionary<Entity, GameObject> m_gameObjects = new Dictionary<Entity, GameObject>();
     List<ReplicatedEntity> m_sceneEntities = new List<ReplicatedEntity>();
     List<GameObject> m_DespawnRequests = new List<GameObject>(32);
     List<Entity> m_DespawnEntityRequests = new List<Entity>(32);
