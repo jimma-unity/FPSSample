@@ -49,24 +49,27 @@ public struct ReplicatedEntityData : IComponentData, IReplicatedComponent
 
 [ExecuteAlways, DisallowMultipleComponent]
 [RequireComponent(typeof(GameObjectEntity))]
-public class ReplicatedEntity : ComponentDataProxy<ReplicatedEntityData>
+public class ReplicatedEntity : MonoBehaviour, IEntitySetup
 {
+    // Saved on the prefabs, so keep the name
+    [SerializeField] ReplicatedEntityData m_SerializedData;
+
     public byte[] netID;    // guid of instance. Used for identifying replicated entities from the scene
 
-    private void Awake()
+    public WeakAssetReference AssetGuid { get { return m_SerializedData.assetGuid; } }
+
+    public void SetupEntity(EntityManager entityManager, Entity entity)
     {
-        // Ensure replicatedEntityData is set to default
-        var val = Value;
-        val.id = -1;
-        val.predictingPlayerId = -1;
-        Value = val;
-#if UNITY_EDITOR
-        if (!EditorApplication.isPlaying)
-            SetUniqueNetID();
-#endif        
+        // id and predictingPlayerId start at -1
+        entityManager.AddComponentData(entity, new ReplicatedEntityData(m_SerializedData.assetGuid));
     }
 
 #if UNITY_EDITOR
+    private void Awake()
+    {
+        if (!EditorApplication.isPlaying)
+            SetUniqueNetID();
+    }
 
     public static Dictionary<byte[], ReplicatedEntity> netGuidMap = new Dictionary<byte[], ReplicatedEntity>(new ByteArrayComp());
 
@@ -89,12 +92,9 @@ public class ReplicatedEntity : ComponentDataProxy<ReplicatedEntityData>
     public bool SetAssetGUID(string guidStr)
     {
         var guid = new WeakAssetReference(guidStr);
-        var val = Value;
-        var currentGuid = val.assetGuid; 
-        if (!guid.Equals(currentGuid))
+        if (!guid.Equals(m_SerializedData.assetGuid))
         {
-            val.assetGuid = guid;
-            Value = val;
+            m_SerializedData.assetGuid = guid;
             PrefabUtility.SavePrefabAsset(gameObject);
             return true;
         }
