@@ -153,6 +153,10 @@ namespace Unity.Entities
                 {
                     componentDataProxy.UpdateComponentData(entityManager, entity);
                 }
+                else if (com != null && ManagedRefTypes.TryGet(com.GetType(), out var binding))
+                {
+                    binding.Set(entityManager, entity, com);
+                }
                 else if (com != null)
                 {
                     if (SetComponentObjectMethod == null)
@@ -196,8 +200,13 @@ namespace Unity.Entities
                     Debug.LogWarning($"The referenced script is missing on {@this.name}", @this);
                 else if (!component.IsComponentDisabled() && !(component is GameObjectEntity))
                 {
-                    var componentType =
-                        (component as ComponentDataProxyBase)?.GetComponentType() ?? component.GetType();
+                    ComponentType componentType;
+                    if (component is ComponentDataProxyBase proxy)
+                        componentType = proxy.GetComponentType();
+                    else if (ManagedRefTypes.TryGet(component.GetType(), out var binding))
+                        componentType = binding.ComponentType;
+                    else
+                        componentType = component.GetType();
                     var isUniqueType = true;
                     for (var j = 0; j < outputIndex; ++j)
                     {

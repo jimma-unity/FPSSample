@@ -20,14 +20,14 @@ public partial class HandleTwistSpawns : InitializeComponentGroupSystem<Twist, H
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(Twist), ComponentType.Exclude<DespawningEntity>());
+        Group = GetEntityQuery(typeof(ManagedRef<Twist>), ComponentType.Exclude<DespawningEntity>());
     }
 
     protected override void Initialize(ref EntityQuery group)
     {
         // Get all components of type, not just spawned/de-spawned ones
-        var array = Group.ToComponentArray<Twist>();
-        TwistSystem.SetupTwistComponents(ref array);
+        var array = Group.ToComponentDataArray<ManagedRef<Twist>>(Allocator.Temp);
+        TwistSystem.SetupTwistComponents(array);
     }
 }
 
@@ -41,14 +41,14 @@ public partial class HandleTwistDespawns : DeinitializeComponentGroupSystem<Twis
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(Twist), ComponentType.Exclude<DespawningEntity>());
+        Group = GetEntityQuery(typeof(ManagedRef<Twist>), ComponentType.Exclude<DespawningEntity>());
     }
     
     protected override void Deinitialize(ref EntityQuery group)
     {
         // Get all components of type, not just spawned/de-spawned ones
-        var array = Group.ToComponentArray<Twist>();
-        TwistSystem.SetupTwistComponents(ref array);
+        var array = Group.ToComponentDataArray<ManagedRef<Twist>>(Allocator.Temp);
+        TwistSystem.SetupTwistComponents(array);
     }
 }
 
@@ -88,7 +88,7 @@ public class TwistSystem
         m_HandleTwistDespawns.Update();
     }
               
-    public static void SetupTwistComponents(ref Twist[] twistComponents)
+    public static void SetupTwistComponents(NativeArray<ManagedRef<Twist>> twistComponents)
     {
         s_SetupIndex = 0;
         s_TwistIndex = 0;
@@ -97,9 +97,10 @@ public class TwistSystem
 
         for (var i = 0; i < twistComponents.Length; i++)
         {
-            for (var j = 0; j < twistComponents[i].twistChains.Count; j++)
+            var twist = twistComponents[i].Value.Value;
+            for (var j = 0; j < twist.twistChains.Count; j++)
             {
-                AddTwistChain(twistComponents[i].twistChains[j]);
+                AddTwistChain(twist.twistChains[j]);
             }
         }
     }

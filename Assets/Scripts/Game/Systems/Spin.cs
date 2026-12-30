@@ -1,5 +1,4 @@
-﻿using Unity.Collections;
-using UnityEngine;
+﻿using UnityEngine;
 using Unity.Entities;
 
 [ClientOnlyComponent]
@@ -12,25 +11,15 @@ public class Spin : MonoBehaviour
 [DisableAutoCreation]
 public partial class SpinSystem : BaseComponentSystem
 {
-    EntityQuery Group; 
-    
     public SpinSystem(GameWorld gameWorld) : base(gameWorld) {}
-
-    protected override void OnCreate()
-    {
-        base.OnCreate();
-        Group = GetEntityQuery(typeof(Spin));
-    }
 
     protected override void OnUpdate()
     {
-        var entityArray = Group.ToEntityArray(Allocator.Temp);
         float dt = m_world.frameDuration;
-        for(int i = 0, c = entityArray.Length; i<c; i++)
+        foreach (var spinRef in SystemAPI.Query<RefRO<ManagedRef<Spin>>>())
         {
-            var g = EntityManager.GetComponentObject<Spin>(entityArray[i]);
-            g.transform.Rotate(g.rotationAxis, g.speed * dt);
+            var spin = spinRef.ValueRO.Value.Value;
+            spin.transform.Rotate(spin.rotationAxis, spin.speed * dt);
         }
-        entityArray.Dispose();
     }
 }

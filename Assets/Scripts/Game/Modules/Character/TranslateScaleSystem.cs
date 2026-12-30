@@ -19,14 +19,14 @@ public partial class HandleTranslateScaleSpawns : InitializeComponentGroupSystem
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(TranslateScale), ComponentType.Exclude<DespawningEntity>());
+        Group = GetEntityQuery(typeof(ManagedRef<TranslateScale>), ComponentType.Exclude<DespawningEntity>());
     }
     
     protected override void Initialize(ref EntityQuery group)
     {
         // Get all components of type, not just spawned/de-spawned ones
-        var array = Group.ToComponentArray<TranslateScale>();
-        TranslateScaleSystem.SetupTranslateScaleComponents(ref array);
+        var array = Group.ToComponentDataArray<ManagedRef<TranslateScale>>(Allocator.Temp);
+        TranslateScaleSystem.SetupTranslateScaleComponents(array);
     }
 }
 
@@ -40,15 +40,15 @@ public partial class HandleTranslateScaleDespawns : DeinitializeComponentGroupSy
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(TranslateScale), ComponentType.Exclude<DespawningEntity>());
+        Group = GetEntityQuery(typeof(ManagedRef<TranslateScale>), ComponentType.Exclude<DespawningEntity>());
     }
     
     
     protected override void Deinitialize(ref EntityQuery group)
     {
         // Get all components of type, not just spawned/de-spawned ones
-        var array = Group.ToComponentArray<TranslateScale>();
-        TranslateScaleSystem.SetupTranslateScaleComponents(ref array);
+        var array = Group.ToComponentDataArray<ManagedRef<TranslateScale>>(Allocator.Temp);
+        TranslateScaleSystem.SetupTranslateScaleComponents(array);
     }
 }
 
@@ -88,7 +88,7 @@ public class TranslateScaleSystem
         m_HandleTranslateScaleDespawns.Update();
     }
 
-    public static void SetupTranslateScaleComponents(ref TranslateScale[] translateScaleComponents)
+    public static void SetupTranslateScaleComponents(NativeArray<ManagedRef<TranslateScale>> translateScaleComponents)
     {
         s_DriverIndex = 0;
         s_DrivenIndex = 0;
@@ -97,9 +97,10 @@ public class TranslateScaleSystem
 
         for (var i = 0; i < translateScaleComponents.Length; i++)
         {
-            for (var j = 0; j < translateScaleComponents[i].chains.Count; j++)
+            var translateScale = translateScaleComponents[i].Value.Value;
+            for (var j = 0; j < translateScale.chains.Count; j++)
             {
-                AddTranslateScaleChains(translateScaleComponents[i].chains[j]);
+                AddTranslateScaleChains(translateScale.chains[j]);
             }
         }
     }

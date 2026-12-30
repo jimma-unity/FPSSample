@@ -19,14 +19,14 @@ public partial class HandleFanSpawns : InitializeComponentGroupSystem<Fan, Handl
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(Fan), ComponentType.Exclude<DespawningEntity>());
+        Group = GetEntityQuery(typeof(ManagedRef<Fan>), ComponentType.Exclude<DespawningEntity>());
     }
     
     protected override void Initialize(ref EntityQuery group)
     {
         // Get all components of type, not just spawned/de-spawned ones
-        var componentArray = Group.ToComponentArray<Fan>();
-        FanSystem.SetupFanComponents(ref componentArray);
+        var componentArray = Group.ToComponentDataArray<ManagedRef<Fan>>(Allocator.Temp);
+        FanSystem.SetupFanComponents(componentArray);
     }
 }
 
@@ -40,14 +40,14 @@ public partial class HandleFanDespawns : DeinitializeComponentGroupSystem<Fan>
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(Fan), ComponentType.Exclude<DespawningEntity>());
+        Group = GetEntityQuery(typeof(ManagedRef<Fan>), ComponentType.Exclude<DespawningEntity>());
     }
     
     protected override void Deinitialize(ref EntityQuery group)
     {
         // Get all components of type, not just spawned/de-spawned ones
-        var componentArray = Group.ToComponentArray<Fan>();
-        FanSystem.SetupFanComponents(ref componentArray);
+        var componentArray = Group.ToComponentDataArray<ManagedRef<Fan>>(Allocator.Temp);
+        FanSystem.SetupFanComponents(componentArray);
     }
 }
 
@@ -88,14 +88,15 @@ public class FanSystem
     }
     
     
-    public static void SetupFanComponents(ref Fan[] fanComponents)
+    public static void SetupFanComponents(NativeArray<ManagedRef<Fan>> fanComponents)
     {
         s_SourceJoints.SetTransforms(null);
         s_FanJoints.SetTransforms(null);
         
         for (var i = 0; i < fanComponents.Length; i++)
         {
-            foreach (var fanData in fanComponents[i].fanDatas)
+            var fan = fanComponents[i].Value.Value;
+            foreach (var fanData in fan.fanDatas)
             {
                 AddFanJoint(fanData); 
             }

@@ -11,6 +11,12 @@
 // JAPA ¯\_(ツ)_/¯ - These would ideally ultimately be removed (or at least partially) as it indicates
 // we are accessing types from ECS code that we ideally should not.
 
+// ManagedRef<T> for MonoBehaviours migrated off managed components (see ECS/ManagedRef.cs)
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<Fan>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<Spin>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<TranslateScale>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<Twist>))]
+
 // Packages
 [assembly: RegisterGenericComponentType(typeof(HDDynamicResolution))]
 

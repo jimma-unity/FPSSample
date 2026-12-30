@@ -80,6 +80,12 @@ Spike done 2026-12-15 on `Spin`, and it works. `ECS/ManagedRef.cs` adds `Managed
 Converted so far: `Spin`, and since 2026-12-29 `Fan`, `Twist` and `TranslateScale`. `InitializeComponentGroupSystem` and `DeinitializeComponentGroupSystem` now ask `ManagedRefTypes.GetComponentType<T>()` which component to query, so they work with both converted and unconverted types. `InitializeComponentSystem<T>` still reads managed components.
 This is a hard requirement for Unity 7: managed component access gives warnings in 6.6, compile errors in 6.7, and is removed in 7.0. Do small types first, and `Character` last.
 
+**Revisit `ManagedRef` when moving to 6.7 or 7.0, and remove it entirely if possible.** It's a stopgap for 6000.3. Checked 2026-12-30 by reading the 6.7.0f1 and 7.0.0b2 packages; nothing was run.
+- **GameObjects having entities doesn't replace it.** In 7.0, `GameObject.GetEntity()` replaces what `GameObjectEntity` does. But 7.0 doesn't allow `UnityEngine.Object` types on entities or in queries, so a system still needs a component that points to the MonoBehaviour.
+- **Unity has its own version: `CompanionComponent<T>`**, in 6.7 and 7.0 but not in 6000.3. Like `ManagedRef<T>`, it's an unmanaged component holding a `UnityObjectRef<T>` (`CompanionRef`), and each type needs a `RegisterGenericComponentType` line. Read it with `EntityManager.GetCompanion<T>(entity)`, which throws if the entity doesn't have it. Unity's tests use it with custom MonoBehaviours.
+- **To check before switching:** Unity mainly adds it to baked companion objects and keeps track of those types internally. Test that adding it ourselves to the entity of an ordinary GameObject has no side effects.
+- **Outcomes, best first:** turn the script's data into plain components, so no reference is needed (as with `GameMode` and `PlayerState`); otherwise replace `ManagedRef<T>` with `CompanionComponent<T>`. Either way `ManagedRef.cs`, its binding table and its lines in `ComponentRegistration.cs` can go.
+
 ## CoreCLR readiness (statics surviving Play mode)
 
 Assessed 2026-12-15 by static inventory only, not yet run. Without a domain reload between Play sessions (CoreCLR, or today's "Enter Play Mode Options → Do not reload Domain"), static state carries over. Most of the ~112 runtime mutable statics are harmless scratch buffers or lookup tables, and most registries, native containers and the `GameDebug` log hook are already torn down properly. Known problems:

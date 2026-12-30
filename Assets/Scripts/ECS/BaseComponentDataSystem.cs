@@ -131,7 +131,7 @@ public abstract partial class InitializeComponentGroupSystem<T,S> : BaseComponen
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		IncomingGroup = GetEntityQuery(typeof(T),ComponentType.Exclude<S>());
+		IncomingGroup = GetEntityQuery(ManagedRefTypes.GetComponentType<T>(), ComponentType.Exclude<S>());
 	}
     
 	protected override void OnUpdate()
@@ -167,7 +167,7 @@ public abstract partial class DeinitializeComponentGroupSystem<T> : BaseComponen
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		OutgoingGroup = GetEntityQuery(typeof(T), typeof(DespawningEntity));
+		OutgoingGroup = GetEntityQuery(ManagedRefTypes.GetComponentType<T>(), typeof(DespawningEntity));
 	}
     
 	protected override void OnUpdate()
