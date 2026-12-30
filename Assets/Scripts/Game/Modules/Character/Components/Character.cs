@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 
@@ -8,7 +9,7 @@ using UnityEngine;
 public class Character : MonoBehaviour
 {
     [NonSerialized] public float eyeHeight = 1.8f;
-    [NonSerialized] public string characterName;
+    [NonSerialized] public FixedString64Bytes characterName;
     [NonSerialized] public HeroTypeAsset heroTypeData;
     [NonSerialized] public Entity presentation;    // Main char presentation used updating animation state 
     [NonSerialized] public List<CharacterPresentationSetup> presentations = new List<CharacterPresentationSetup>();

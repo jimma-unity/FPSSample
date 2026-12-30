@@ -16,15 +16,15 @@ public class HUDGoal : MonoBehaviour
         goalIndicator.SetActive(false);
     }
 
-    public void FrameUpdate(LocalPlayer localPlayer)
+    public void FrameUpdate(in PlayerStateData playerState)
     {
-        if(!localPlayer.playerState.displayGoal)
+        if(!playerState.displayGoal)
         {
             goalIndicator.SetActive(false);
             return;
         }
         goalIndicator.SetActive(true);
-        var gpf3 = localPlayer.playerState.goalPosition;
+        var gpf3 = playerState.goalPosition;
         var goalPosition = new Vector3(gpf3.x, gpf3.y, gpf3.z);
 
         var c = Game.game.TopCamera();
@@ -74,8 +74,8 @@ public class HUDGoal : MonoBehaviour
         var la = goalArrow.transform.localEulerAngles;
         la.z = arrowDirection;
         goalArrow.transform.localEulerAngles = la;
-        goalArrow.SetRGB(Game.game.gameColors[(int)localPlayer.playerState.goalDefendersColor]);
-        goalCenter.SetRGB(Game.game.gameColors[(int)localPlayer.playerState.goalDefendersColor]);
-        goalProgress.fillAmount = localPlayer.playerState.goalCompletion;
+        goalArrow.SetRGB(Game.game.gameColors[(int)playerState.goalDefendersColor]);
+        goalCenter.SetRGB(Game.game.gameColors[(int)playerState.goalDefendersColor]);
+        goalProgress.fillAmount = playerState.goalCompletion;
     }
 }

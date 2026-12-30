@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using Unity.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using Unity.Entities;
 using NetworkCompression;
@@ -83,35 +84,46 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
         m_GameWorld = null;
     }
 
-    public void RespawnPlayer(PlayerState player)
+    public void RespawnPlayer(Entity playerEntity)
     {
+        var entityManager = m_GameWorld.GetEntityManager();
+        var player = entityManager.GetComponentData<PlayerStateData>(playerEntity);
         if (player.controlledEntity == Entity.Null)
             return;
 
-        if (m_GameWorld.GetEntityManager().HasComponent<Character>(player.controlledEntity))
+        if (entityManager.HasComponent<Character>(player.controlledEntity))
             CharacterDespawnRequest.Create(m_GameWorld, player.controlledEntity);
+        else
+            SpectatorCam.RequestDespawn(m_GameWorld, player.controlledEntity);
 
         player.controlledEntity = Entity.Null;
+        entityManager.SetComponentData(playerEntity, player);
     }
 
     char[] _msgBuf = new char[256];
-    public void HandlePlayerSetupEvent(PlayerState player, PlayerSettings settings)
+    public void HandlePlayerSetupEvent(Entity playerEntity, PlayerSettings settings)
     {
-        if (player.playerName != settings.playerName)
+        var entityManager = m_GameWorld.GetEntityManager();
+        var player = entityManager.GetComponentData<PlayerStateData>(playerEntity);
+
+        // Names come from the clients, so they can be too long
+        var playerName = new FixedString64Bytes();
+        playerName.CopyFromTruncated(settings.playerName);
+        if (player.playerName != playerName)
         {
             int l = 0;
             if (player.playerName == "")
-                l = StringFormatter.Write(ref _msgBuf, 0, "{0} joined", settings.playerName);
+                l = StringFormatter.Write(ref _msgBuf, 0, "{0} joined", playerName);
             else
-                l = StringFormatter.Write(ref _msgBuf, 0, "{0} is now known as {1}", player.playerName, settings.playerName);
+                l = StringFormatter.Write(ref _msgBuf, 0, "{0} is now known as {1}", player.playerName, playerName);
             m_ChatSystem.SendChatAnnouncement(new CharBufView(_msgBuf, l));
-            player.playerName = settings.playerName;
+            player.playerName = playerName;
+            entityManager.SetComponentData(playerEntity, player);
         }
 
-        var playerEntity = player.gameObject.GetComponent<GameObjectEntity>().Entity;
-        var charControl = m_GameWorld.GetEntityManager().GetComponentObject<PlayerCharacterControl>(playerEntity);
-
+        var charControl = entityManager.GetComponentData<PlayerCharacterControl>(playerEntity);
         charControl.requestedCharacterType = settings.characterType;
+        entityManager.SetComponentData(playerEntity, charControl);
     }
 
     public void ProcessCommand(int connectionId, int tick, ref NetworkReader data)
@@ -120,7 +132,7 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
         if (!m_Clients.TryGetValue(connectionId, out client))
             return;
 
-        if (client.player)
+        if (client.player != Entity.Null)
         {
             var serializeContext = new SerializeContext
             {
@@ -134,15 +146,16 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
                 client.latestCommand.Deserialize(ref serializeContext, ref data);
 
             // Pass on command to controlled entity
-            if (client.player.controlledEntity != Entity.Null)
+            var controlledEntity = m_GameWorld.GetEntityManager().GetComponentData<PlayerStateData>(client.player).controlledEntity;
+            if (controlledEntity != Entity.Null)
             {
                 var userCommand = m_GameWorld.GetEntityManager().GetComponentData<UserCommandComponentData>(
-                    client.player.controlledEntity);
+                    controlledEntity);
 
                 userCommand.command = client.latestCommand;
 
                 m_GameWorld.GetEntityManager().SetComponentData<UserCommandComponentData>(
-                    client.player.controlledEntity,userCommand);
+                    controlledEntity,userCommand);
             }
         }
     }
@@ -467,7 +480,7 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
 
                 case GameNetworkEvents.EventType.PlayerSetup:
                     client.playerSettings.Deserialize(ref reader);
-                    if (client.player != null)
+                    if (client.player != Entity.Null)
                         m_serverGameWorld.HandlePlayerSetupEvent(client.player, client.playerSettings);
                     break;
 
@@ -631,6 +644,10 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
         m_serverGameWorld.Shutdown();
         m_serverGameWorld = null;
 
+        // Players belong to the level. They are created again when the next one is active
+        foreach (var pair in m_Clients)
+            pair.Value.player = Entity.Null;
+
         m_resourceSystem.Shutdown();
     }
 
@@ -711,13 +728,13 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
         foreach (var pair in m_Clients)
         {
             var client = pair.Value;
-            if (client.player == null)
+            if (client.player == Entity.Null)
                 continue;
 
             if (usePlayerId && client.id != playerId)
                 continue;
 
-            if (!usePlayerId && client.player.playerName != playerName)
+            if (!usePlayerId && m_GameWorld.GetEntityManager().GetComponentData<PlayerStateData>(client.player).playerName != playerName)
                 continue;
 
             m_serverGameWorld.RespawnPlayer(client.player);
@@ -841,7 +858,7 @@ public class ServerGameLoop : Game.IGameLoop, INetworkCallbacks
         public int id;
         public PlayerSettings playerSettings = new PlayerSettings();
         public bool isReady;
-        public PlayerState player;
+        public Entity player;    // Has PlayerStateData. Null while no level is active
         public UserCommand latestCommand = UserCommand.defaultCommand;
     }
 

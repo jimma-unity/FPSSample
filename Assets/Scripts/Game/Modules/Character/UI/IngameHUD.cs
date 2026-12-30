@@ -20,14 +20,14 @@ public class IngameHUD : MonoBehaviour
         gameObject.SetActive(active);
     }
 
-    public void FrameUpdate(LocalPlayer localPlayer, PlayerCameraSettings cameraSettings)
+    public void FrameUpdate(in PlayerStateData playerState, PlayerCameraSettings cameraSettings)
     {
         var show = showHud.IntValue > 0;
         if (m_Canvas.enabled != show)
             m_Canvas.enabled = show;
 
         m_Crosshair.FrameUpdate(cameraSettings);
-        m_Goal.FrameUpdate(localPlayer);
+        m_Goal.FrameUpdate(playerState);
     }
 
     public void ShowHitMarker(bool lethal)

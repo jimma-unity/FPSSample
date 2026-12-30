@@ -30,7 +30,24 @@ public struct SpectatorCamData : IComponentData, IReplicatedComponent
 
 public class SpectatorCam : ComponentDataProxy<SpectatorCamData>
 {
-    
+    // Does nothing if the entity is not a spectator cam, or is already being despawned
+    public static void RequestDespawn(GameWorld world, EntityCommandBuffer commandBuffer, Entity entity)
+    {
+        if (CanDespawn(world, entity))
+            world.RequestDespawn(commandBuffer, entity);
+    }
+
+    public static void RequestDespawn(GameWorld world, Entity entity)
+    {
+        if (CanDespawn(world, entity))
+            world.RequestDespawn(entity);
+    }
+
+    static bool CanDespawn(GameWorld world, Entity entity)
+    {
+        var entityManager = world.GetEntityManager();
+        return entityManager.HasComponent<SpectatorCamData>(entity) && !entityManager.HasComponent<DespawningEntity>(entity);
+    }
 }
 
 
@@ -138,10 +155,6 @@ public partial class HandleSpectatorCamRequests : BaseComponentSystem
         for(var i =0;i<spawnRequests.Length;i++)
         {
             var request = spawnRequests[i];
-            var playerState = EntityManager.GetComponentObject<PlayerState>(request.playerEntity);
-            
-            
-            
             var resource = m_ResourceManager.GetSingleAssetResource(m_Settings.spectatorCamPrefab);
 
             GameDebug.Assert(resource != null);
@@ -160,7 +173,9 @@ public partial class HandleSpectatorCamRequests : BaseComponentSystem
             spectatorCam.rotation = request.rotation;
             EntityManager.SetComponentData(entity,spectatorCam);
             
-            playerState.controlledEntity = entity; 
+            var playerState = EntityManager.GetComponentData<PlayerStateData>(request.playerEntity);
+            playerState.controlledEntity = entity;
+            EntityManager.SetComponentData(request.playerEntity, playerState);
         }
         
         ecb.Playback(EntityManager);

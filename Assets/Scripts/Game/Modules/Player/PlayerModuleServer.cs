@@ -1,4 +1,5 @@
-﻿using Unity.Entities;
+﻿using Unity.Collections;
+using Unity.Entities;
 using UnityEngine;
 
 public class PlayerModuleServer
@@ -16,18 +17,15 @@ public class PlayerModuleServer
         Resources.UnloadAsset(m_settings);
     }
 
-    public PlayerState CreatePlayer(GameWorld world, int playerId, string playerName, bool isReady)
+    public Entity CreatePlayer(GameWorld world, int playerId, string playerName, bool isReady)
     {
-        var prefab = (GameObject)m_resourceSystem.GetSingleAssetResource(m_settings.playerStatePrefab);
+        var entityManager = m_world.GetEntityManager();
+        var entity = m_resourceSystem.CreateEntity(m_settings.playerStateFactory);
         
-        
-        var gameObjectEntity = m_world.Spawn<GameObjectEntity>(prefab);
-        var entityManager = gameObjectEntity.EntityManager;
-        var entity = gameObjectEntity.Entity;
-        
-        var playerState = entityManager.GetComponentObject<PlayerState>(entity);
+        var playerState = entityManager.GetComponentData<PlayerStateData>(entity);
         playerState.playerId = playerId;
-        playerState.playerName = playerName;
+        playerState.playerName.CopyFromTruncated(playerName);
+        entityManager.SetComponentData(entity, playerState);
 
         // Mark the playerstate as 'owned' by ourselves so we can reduce amount of
         // data replicated out from server
@@ -35,12 +33,12 @@ public class PlayerModuleServer
         re.predictingPlayerId = playerId;
         entityManager.SetComponentData(entity,re);
             
-        return playerState;
+        return entity;
     }
 
-    public void CleanupPlayer(PlayerState player)
+    public void CleanupPlayer(Entity player)
     {
-        m_world.RequestDespawn(player.gameObject);
+        m_world.RequestDespawn(player);
     }
 
     readonly GameWorld m_world;

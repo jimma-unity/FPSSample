@@ -95,10 +95,11 @@ public partial class HandleCharacterSpawnRequests : BaseComponentSystem
             for (var i = 0; i < spawnRequests.Length; i++)
             {
                 var request = spawnRequests[i];
-                var playerState = EntityManager.GetComponentObject<PlayerState>(request.playerEntity);
+                var playerState = EntityManager.GetComponentData<PlayerStateData>(request.playerEntity);
                 var character = SpawnCharacter(m_world, playerState, request.position, request.rotation,
                     request.characterType, m_ResourceManager);
                 playerState.controlledEntity = character.gameObject.GetComponent<GameObjectEntity>().Entity;
+                EntityManager.SetComponentData(request.playerEntity, playerState);
             }
 
             ecb.Playback(EntityManager);
@@ -109,12 +110,13 @@ public partial class HandleCharacterSpawnRequests : BaseComponentSystem
     }
 
     List<Entity> abilityList = new List<Entity>(16);
-    public Character SpawnCharacter(GameWorld world, PlayerState owner, Vector3 position, Quaternion rotation, 
+    public Character SpawnCharacter(GameWorld world, in PlayerStateData owner, Vector3 position, Quaternion rotation, 
         int heroIndex, BundledResourceManager resourceSystem)
     {
         var heroTypeRegistry = resourceSystem.GetResourceRegistry<HeroTypeRegistry>();
 
-        heroIndex = Mathf.Min(heroIndex, heroTypeRegistry.entries.Count);
+        // The requested type comes from the client, so it can be anything
+        heroIndex = Mathf.Clamp(heroIndex, 0, heroTypeRegistry.entries.Count - 1);
         var heroTypeAsset = heroTypeRegistry.entries[heroIndex];
 
         var replicatedEntityRegistry = resourceSystem.GetResourceRegistry<ReplicatedEntityRegistry>();
@@ -370,12 +372,15 @@ public class CharacterModuleServer : CharacterModuleShared
         m_UpdatePresentationAttachmentTransform.Update();
     }
     
-    public void CleanupPlayer(PlayerState player)
+    public void CleanupPlayer(Entity player)
     {
-        if (player.controlledEntity != Entity.Null)
+        var controlledEntity = m_world.GetEntityManager().GetComponentData<PlayerStateData>(player).controlledEntity;
+        if (m_world.GetEntityManager().HasComponent<Character>(controlledEntity))
         {
-            CharacterDespawnRequest.Create(m_world, player.controlledEntity);
+            CharacterDespawnRequest.Create(m_world, controlledEntity);
         }
+        else
+            SpectatorCam.RequestDespawn(m_world, controlledEntity);
     }
 
    

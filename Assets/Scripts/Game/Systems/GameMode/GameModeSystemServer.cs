@@ -12,17 +12,18 @@ public interface IGameMode
     void Restart();
     void Update();
 
-    void OnPlayerJoin(PlayerState player);
-    void OnPlayerRespawn(PlayerState player, ref Vector3 position, ref Quaternion rotation);
-    void OnPlayerKilled(PlayerState victim, PlayerState killer);
+    // Players are entities with PlayerStateData. Killer is Entity.Null if it wasn't a player
+    void OnPlayerJoin(Entity player);
+    void OnPlayerRespawn(Entity player, ref Vector3 position, ref Quaternion rotation);
+    void OnPlayerKilled(Entity victim, Entity killer);
 }
 
 public class NullGameMode : IGameMode
 {
     public void Initialize(GameWorld world, GameModeSystemServer gameModeSystemServer) { }
-    public void OnPlayerJoin(PlayerState teamMember) { }
-    public void OnPlayerKilled(PlayerState victim, PlayerState killer) { }
-    public void OnPlayerRespawn(PlayerState player, ref Vector3 position, ref Quaternion rotation) { }
+    public void OnPlayerJoin(Entity teamMember) { }
+    public void OnPlayerKilled(Entity victim, Entity killer) { }
+    public void OnPlayerRespawn(Entity player, ref Vector3 position, ref Quaternion rotation) { }
     public void Restart() { }
     public void Shutdown() { }
     public void Update() { }
@@ -47,7 +48,6 @@ public partial class GameModeSystemServer : BaseComponentSystem
     EntityQuery m_BakedSpawnPointGroup;
     EntityQuery m_PlayersComponentGroup;
 
-    public readonly GameMode gameModeState;
     public readonly ChatSystemServer chatSystem;
     public List<Team> teams = new List<Team>();
     public List<TeamBase> teamBases = new List<TeamBase>();
@@ -64,9 +64,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
         m_Settings = Resources.Load<GameModeSystemSettings>("GameModeSystemSettings");
 
         // Create game mode state
-        var prefab = (GameObject)resourceSystem.GetSingleAssetResource(m_Settings.gameModePrefab);
-        gameModeState = m_World.Spawn<GameMode>(prefab);
-
+        m_GameModeEntity = resourceSystem.CreateEntity(m_Settings.gameModeFactory);
     }
 
     public void Restart()
@@ -86,10 +84,10 @@ public partial class GameModeSystemServer : BaseComponentSystem
             teams[i].score = -1;
         }
 
-        var players = playersComponentGroup.ToComponentArray<PlayerState>();
+        var players = playersComponentGroup.ToEntityArray(Allocator.Temp);
         for (int i = 0, c = players.Length; i < c; ++i)
         {
-            var player = players[i];
+            ref var player = ref GetComponentRef<PlayerStateData>(players[i]);
             player.score = 0;
             player.displayGameScore = true;
             player.goalCompletion = -1.0f;
@@ -110,21 +108,28 @@ public partial class GameModeSystemServer : BaseComponentSystem
 
         Resources.UnloadAsset(m_Settings);
 
-        m_World.RequestDespawn(gameModeState.gameObject);
+        m_World.RequestDespawn(m_GameModeEntity);
     }
 
     protected override void OnCreate()
     {
         base.OnCreate();
-        playersComponentGroup = GetEntityQuery(typeof(PlayerState));
+        playersComponentGroup = GetEntityQuery(typeof(PlayerStateData));
         m_SpawnPointComponentGroup = GetEntityQuery(typeof(SpawnPoint));
         m_BakedSpawnPointGroup = GetEntityQuery(ComponentType.ReadOnly<SpawnPointData>());
-        m_PlayersComponentGroup = GetEntityQuery(typeof(PlayerState), typeof(PlayerCharacterControl));
+        m_PlayersComponentGroup = GetEntityQuery(typeof(PlayerStateData), typeof(PlayerCharacterControl));
     }
 
     new public EntityQuery GetEntityQuery(params ComponentType[] componentTypes)
     {
         return base.GetEntityQuery(componentTypes);
+    }
+
+    // Direct access to the data of an entity. Don't use the reference after a structural change (creating or destroying
+    // entities, adding or removing components), as that can move the data
+    public ref T GetComponentRef<T>(Entity entity) where T : unmanaged, IComponentData
+    {
+        return ref GetComponentLookup<T>().GetRefRW(entity).ValueRW;
     }
 
     float m_TimerStart;
@@ -133,7 +138,10 @@ public partial class GameModeSystemServer : BaseComponentSystem
     {
         m_TimerStart = (float)SystemAPI.Time.ElapsedTime;
         m_TimerLength = seconds;
-        gameModeState.gameTimerMessage = message;
+
+        var state = gameModeState;
+        state.gameTimerMessage = message;
+        gameModeState = state;
     }
 
     public int GetGameTimer()
@@ -173,16 +181,16 @@ public partial class GameModeSystemServer : BaseComponentSystem
         }
 
         // Handle joining players
-        var playerStates = m_PlayersComponentGroup.ToComponentArray<PlayerState>();
-        for (int i = 0, c = playerStates.Length; i < c; ++i)
+        var playerEntities = m_PlayersComponentGroup.ToEntityArray(Allocator.Temp);
+        for (int i = 0, c = playerEntities.Length; i < c; ++i)
         {
-            var player = playerStates[i];
+            ref var player = ref GetComponentRef<PlayerStateData>(playerEntities[i]);
             if (!player.gameModeSystemInitialized)
             {
                 player.score = 0;
                 player.displayGameScore = true;
                 player.goalCompletion = -1.0f;
-                m_GameMode.OnPlayerJoin(player);
+                m_GameMode.OnPlayerJoin(playerEntities[i]);
                 player.gameModeSystemInitialized = true;
             }
         }
@@ -190,21 +198,21 @@ public partial class GameModeSystemServer : BaseComponentSystem
         m_GameMode.Update();
 
         // General rules
-        gameModeState.gameTimerSeconds = GetGameTimer();
+        var state = gameModeState;
+        state.gameTimerSeconds = GetGameTimer();
+        gameModeState = state;
 
-        var playerEntities = m_PlayersComponentGroup.ToEntityArray(Allocator.TempJob);
-        var playerCharacterControls = m_PlayersComponentGroup.ToComponentArray<PlayerCharacterControl>();
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
-        for (int i = 0, c = playerStates.Length; i < c; ++i)
+        for (int i = 0, c = playerEntities.Length; i < c; ++i)
         {
-            var player = playerStates[i];
-            var controlledEntity = player.controlledEntity;
             var playerEntity = playerEntities[i];
+            ref var player = ref GetComponentRef<PlayerStateData>(playerEntity);
+            var controlledEntity = player.controlledEntity;
 
             
             player.playerAction = player.enableCharacterSwitch ? PlayerAction.ChangeCharacter : PlayerAction.None;
 
-            var charControl = playerCharacterControls[i];
+            ref var charControl = ref GetComponentRef<PlayerCharacterControl>(playerEntity);
 
             // Spawn contolled entity (character) any missing
             if (controlledEntity == Entity.Null)
@@ -213,7 +221,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
                 var rotation = Quaternion.identity;
                 GetRandomSpawnTransform(player.teamIndex, ref position, ref rotation);
                 
-                m_GameMode.OnPlayerRespawn(player, ref position, ref rotation);
+                m_GameMode.OnPlayerRespawn(playerEntity, ref position, ref rotation);
 
                 if (charControl.characterType == -1)
                 {
@@ -248,8 +256,13 @@ public partial class GameModeSystemServer : BaseComponentSystem
                             var rotation = predictedState.velocity.magnitude > 0.01f ? Quaternion.LookRotation(predictedState.velocity.normalized) : Quaternion.identity;
 
                             CharacterDespawnRequest.Create(ecb, controlledEntity);
-                            CharacterSpawnRequest.Create(ecb, charControl.characterType, predictedState.position, rotation, playerEntity);
+                            if (charControl.characterType == 1000)
+                                SpectatorCamSpawnRequest.Create(ecb, predictedState.position, rotation, playerEntity);
+                            else
+                                CharacterSpawnRequest.Create(ecb, charControl.characterType, predictedState.position, rotation, playerEntity);
                         }
+                        else
+                            SpectatorCam.RequestDespawn(m_World, ecb, controlledEntity);
                         player.controlledEntity = Entity.Null;
                     }
                 }
@@ -267,11 +280,10 @@ public partial class GameModeSystemServer : BaseComponentSystem
                     if (healthState.deathTick == m_World.worldTime.tick)
                     {
                         var killerEntity = healthState.killedBy;
-                        var killerIndex = FindPlayerControlling(ref playerStates, killerEntity);
-                        PlayerState killerPlayer = null;
-                        if (killerIndex != -1)
+                        var killerPlayerEntity = FindPlayerControlling(playerEntities, killerEntity);
+                        if (killerPlayerEntity != Entity.Null)
                         {
-                            killerPlayer = playerStates[killerIndex];
+                            ref readonly var killerPlayer = ref GetComponentRef<PlayerStateData>(killerPlayerEntity);
                             var format = s_KillMessages[Random.Range(0, s_KillMessages.Length)];
                             var l = StringFormatter.Write(ref _msgBuf, 0, format, killerPlayer.playerName, player.playerName, m_TeamColors[killerPlayer.teamIndex], m_TeamColors[player.teamIndex]);
                             chatSystem.SendChatAnnouncement(new CharBufView(_msgBuf, l));
@@ -282,7 +294,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
                             var l = StringFormatter.Write(ref _msgBuf, 0, format, player.playerName, m_TeamColors[player.teamIndex]);
                             chatSystem.SendChatAnnouncement(new CharBufView(_msgBuf, l));
                         }
-                        m_GameMode.OnPlayerKilled(player, killerPlayer);
+                        m_GameMode.OnPlayerKilled(playerEntity, killerPlayerEntity);
                     }
 
                     // Respawn dead players except if in ended mode
@@ -300,16 +312,16 @@ public partial class GameModeSystemServer : BaseComponentSystem
 
         ecb.Playback(EntityManager);
         ecb.Dispose();
-        playerEntities.Dispose();
     }
 
-    internal void RequestNextChar(PlayerState player)
+    internal void RequestNextChar(Entity playerEntity)
     {
+        ref readonly var player = ref GetComponentRef<PlayerStateData>(playerEntity);
         if (!player.enableCharacterSwitch)
             return;
 
         var heroTypeRegistry = m_ResourceSystem.GetResourceRegistry<HeroTypeRegistry>();
-        var c = player.GetComponent<PlayerCharacterControl>();
+        ref var c = ref GetComponentRef<PlayerCharacterControl>(playerEntity);
         c.requestedCharacterType = (c.characterType + 1) % heroTypeRegistry.entries.Count;
 
         chatSystem.SendChatMessage(player.playerId, "Switched to: " + heroTypeRegistry.entries[c.requestedCharacterType].name);
@@ -323,15 +335,26 @@ public partial class GameModeSystemServer : BaseComponentSystem
 
         // Update clients
         var idx = teams.Count - 1;
-        if (idx == 0) gameModeState.teamName0 = name;
-        if (idx == 1) gameModeState.teamName1 = name;
+        var state = gameModeState;
+        if (idx == 0) state.teamName0 = name;
+        if (idx == 1) state.teamName1 = name;
+        gameModeState = state;
+    }
+
+    // Push scores to the game mode state that is synchronized to clients
+    public void UpdateTeamScores()
+    {
+        var state = gameModeState;
+        state.teamScore0 = teams[0].score;
+        state.teamScore1 = teams[1].score;
+        gameModeState = state;
     }
 
     // Assign to team with fewest members
-    public void AssignTeam(PlayerState player)
+    public void AssignTeam(Entity playerEntity)
     {
         // Count team sizes
-        var players = playersComponentGroup.ToComponentArray<PlayerState>();
+        var players = playersComponentGroup.ToComponentDataArray<PlayerStateData>(Allocator.Temp);
         int[] teamCount = new int[teams.Count];
         for (int i = 0, c = players.Length; i < c; ++i)
         {
@@ -353,22 +376,22 @@ public partial class GameModeSystemServer : BaseComponentSystem
         }
 
         // Join 
+        ref var player = ref GetComponentRef<PlayerStateData>(playerEntity);
         player.teamIndex = joinIndex < 0 ? 0 : joinIndex;
-        GameDebug.Log("Assigned team " + joinIndex + " to player " + player);
+        GameDebug.Log("Assigned team " + joinIndex + " to player " + player.playerId);
     }
 
-    int FindPlayerControlling(ref PlayerState[] players, Entity entity)
+    Entity FindPlayerControlling(NativeArray<Entity> players, Entity entity)
     {
         if (entity == Entity.Null)
-            return -1;
+            return Entity.Null;
 
         for (int i = 0, c = players.Length; i < c; ++i)
         {
-            var playerState = players[i];
-            if (playerState.controlledEntity == entity)
-                return i;
+            if (GetComponentRef<PlayerStateData>(players[i]).controlledEntity == entity)
+                return players[i];
         }
-        return -1;
+        return Entity.Null;
     }
 
     public bool GetRandomSpawnTransform(int teamIndex, ref Vector3 pos, ref Quaternion rot)
@@ -428,6 +451,13 @@ public partial class GameModeSystemServer : BaseComponentSystem
         "#1EA00001", //"#00FFEAFF",
     };
 
+    GameModeData gameModeState
+    {
+        get { return m_World.GetEntityManager().GetComponentData<GameModeData>(m_GameModeEntity); }
+        set { m_World.GetEntityManager().SetComponentData(m_GameModeEntity, value); }
+    }
+
+    readonly Entity m_GameModeEntity;
     readonly GameWorld m_World;
     readonly BundledResourceManager m_ResourceSystem;
     readonly GameModeSystemSettings m_Settings;

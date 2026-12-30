@@ -1,4 +1,5 @@
-﻿using System.Collections;
+﻿using Unity.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Unity.Entities;
@@ -43,9 +44,7 @@ public class GameModeDeathmatch : IGameMode
     char[] _msgBuf = new char[256];
     public void Update()
     {
-        var gameModeState = m_GameModeSystemServer.gameModeState;
-
-        var players = m_GameModeSystemServer.playersComponentGroup.ToComponentArray<PlayerState>();
+        var players = m_GameModeSystemServer.playersComponentGroup.ToEntityArray(Allocator.Temp);
 
         switch (m_Phase)
         {
@@ -82,8 +81,8 @@ public class GameModeDeathmatch : IGameMode
                     // control away from the player or something
                     for (int i = 0, c = players.Length; i < c; i++)
                     {
-                        var playerState = players[i];
-                        if (playerState.controlledEntity != Entity.Null)
+                        ref var playerState = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(players[i]);
+                        if (m_world.GetEntityManager().HasComponent<HealthStateData>(playerState.controlledEntity))
                         {
                             var healthState = m_world.GetEntityManager()
                                 .GetComponentData<HealthStateData>(playerState.controlledEntity);
@@ -117,7 +116,7 @@ public class GameModeDeathmatch : IGameMode
                 {
                     for (int i = 0, c = players.Length; i < c; i++)
                     {
-                        var playerState = players[i];
+                        ref var playerState = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(players[i]);
                         playerState.displayGameResult = false;
                     }
                     m_GameModeSystemServer.Restart();
@@ -127,8 +126,9 @@ public class GameModeDeathmatch : IGameMode
 
         for(int i = 0; i < players.Length; i++)
         {
-            var player = players[i];
-            if (player.controlledEntity == Entity.Null)
+            ref var player = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(players[i]);
+            // Skip players without a character, e.g. spectators
+            if (!m_world.GetEntityManager().HasComponent<CharacterPredictedData>(player.controlledEntity))
                 continue;
             var charPredictedState = m_world.GetEntityManager().GetComponentData<CharacterPredictedData>(player.controlledEntity);
             var position = charPredictedState.position;
@@ -147,21 +147,21 @@ public class GameModeDeathmatch : IGameMode
             }
         }
 
-        // Push scores to gameMode that is synchronized to client
-        gameModeState.teamScore0 = m_GameModeSystemServer.teams[0].score;
-        gameModeState.teamScore1 = m_GameModeSystemServer.teams[1].score;
+        m_GameModeSystemServer.UpdateTeamScores();
     }
 
-    public void OnPlayerJoin(PlayerState player)
+    public void OnPlayerJoin(Entity player)
     {
-        player.score = 0;
+        m_GameModeSystemServer.GetComponentRef<PlayerStateData>(player).score = 0;
         m_GameModeSystemServer.AssignTeam(player);
     }
 
-    public void OnPlayerKilled(PlayerState victim, PlayerState killer)
+    public void OnPlayerKilled(Entity victimEntity, Entity killerEntity)
     {
-        if (killer != null)
+        if (killerEntity != Entity.Null)
         {
+            ref readonly var victim = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(victimEntity);
+            ref var killer = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(killerEntity);
             if (killer.teamIndex != victim.teamIndex)
             {
                 killer.score++;
@@ -170,8 +170,9 @@ public class GameModeDeathmatch : IGameMode
         }
     }
 
-    public void OnPlayerRespawn(PlayerState player, ref Vector3 position, ref Quaternion rotation)
+    public void OnPlayerRespawn(Entity playerEntity, ref Vector3 position, ref Quaternion rotation)
     {
+        ref readonly var player = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(playerEntity);
         m_GameModeSystemServer.GetRandomSpawnTransform(player.teamIndex, ref position, ref rotation);
     }
 

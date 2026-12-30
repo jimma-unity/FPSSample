@@ -1,4 +1,6 @@
 ﻿using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 
 
@@ -80,6 +82,23 @@ unsafe public struct NetworkReader
             var numChars = NetworkConfig.encoding.GetChars(data, (int)count, dest, s_CharBuffer.Length);
             return new string(s_CharBuffer, 0, numChars);
         }
+    }
+
+    // Reads a string written with the default max length, without allocating
+    public FixedString64Bytes ReadFixedString64()
+    {
+        const int maxLength = 64;
+        ValidateSchema(NetworkSchema.FieldType.String, 0, false, maxLength);
+
+        var count = (int)m_Input[m_Position++];
+        GameDebug.Assert(count <= FixedString64Bytes.UTF8MaxLengthInBytes, "String too long for FixedString64Bytes: {0} bytes", count);
+        byte* data = (byte*)(m_Input + m_Position);
+        m_Position += maxLength / 4;
+
+        var result = new FixedString64Bytes();
+        result.Length = count;
+        UnsafeUtility.MemCpy(result.GetUnsafePtr(), data, count);
+        return result;
     }
 
     public Vector2 ReadVector2()

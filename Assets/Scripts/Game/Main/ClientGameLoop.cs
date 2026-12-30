@@ -237,14 +237,15 @@ public class ClientGameWorld
 
         var teamId = -1;   
         bool showScorePanel = false;
-        if (m_localPlayer != null && m_localPlayer.playerState != null && m_localPlayer.playerState.controlledEntity != Entity.Null)
+        if (m_localPlayer != null && m_localPlayer.TryGetPlayerState(m_GameWorld.GetEntityManager(), out var playerState) && 
+            playerState.controlledEntity != Entity.Null)
         {
-            teamId = m_localPlayer.playerState.teamIndex;
+            teamId = playerState.teamIndex;
 
-            if (m_GameWorld.GetEntityManager().HasComponent<HealthStateData>(m_localPlayer.playerState.controlledEntity))
+            if (m_GameWorld.GetEntityManager().HasComponent<HealthStateData>(playerState.controlledEntity))
             {
                 var healthState = m_GameWorld.GetEntityManager()
-                    .GetComponentData<HealthStateData>(m_localPlayer.playerState.controlledEntity);
+                    .GetComponentData<HealthStateData>(playerState.controlledEntity);
             
                 // Only show score board when alive
                 showScorePanel = healthState.health <= 0;
@@ -902,7 +903,8 @@ public class ClientGameLoop : Game.IGameLoop, INetworkCallbacks, INetworkClientC
 
     void CmdRespawn(string[] args)
     {
-        if (m_LocalPlayer == null || m_LocalPlayer.playerState == null || m_LocalPlayer.playerState.controlledEntity == Entity.Null)
+        if (m_LocalPlayer == null || !m_LocalPlayer.TryGetPlayerState(m_GameWorld.GetEntityManager(), out var playerState) || 
+            playerState.controlledEntity == Entity.Null)
             return;
 
         // Request new char type
@@ -913,21 +915,22 @@ public class ClientGameLoop : Game.IGameLoop, INetworkCallbacks, INetworkClientC
         }
         
         // Tell server who to respawn
-        RemoteConsoleCommand(string.Format("respawn {0}",m_LocalPlayer.playerState.playerId));
+        RemoteConsoleCommand(string.Format("respawn {0}",playerState.playerId));
     }
     
 
     
     void CmdNextChar(string[] args)
     {
-        if (m_LocalPlayer == null || m_LocalPlayer.playerState == null || m_LocalPlayer.playerState.controlledEntity == Entity.Null)
+        if (m_LocalPlayer == null || !m_LocalPlayer.TryGetPlayerState(m_GameWorld.GetEntityManager(), out var playerState) || 
+            playerState.controlledEntity == Entity.Null)
             return;
 
         if (Game.allowCharChange.IntValue != 1)
             return;
 
         if (!m_GameWorld.GetEntityManager()
-            .HasComponent<Character>(m_LocalPlayer.playerState.controlledEntity))
+            .HasComponent<Character>(playerState.controlledEntity))
             return;
         
         var charSetupRegistry = m_resourceSystem.GetResourceRegistry<HeroTypeRegistry>();
@@ -941,14 +944,15 @@ public class ClientGameLoop : Game.IGameLoop, INetworkCallbacks, INetworkClientC
 
     void CmdSpectator(string[] args)
     {
-        if (m_LocalPlayer == null || m_LocalPlayer.playerState == null || m_LocalPlayer.playerState.controlledEntity == Entity.Null)
+        if (m_LocalPlayer == null || !m_LocalPlayer.TryGetPlayerState(m_GameWorld.GetEntityManager(), out var playerState) || 
+            playerState.controlledEntity == Entity.Null)
             return;
 
         if (Game.allowCharChange.IntValue != 1)
             return;
         
         var isControllingSpectatorCam = m_GameWorld.GetEntityManager()
-            .HasComponent<SpectatorCamData>(m_LocalPlayer.playerState.controlledEntity);
+            .HasComponent<SpectatorCamData>(playerState.controlledEntity);
         
         // TODO find better way to identity spectatorcam
         m_requestedPlayerSettings.characterType = isControllingSpectatorCam ? 0 : 1000;   
@@ -957,13 +961,13 @@ public class ClientGameLoop : Game.IGameLoop, INetworkCallbacks, INetworkClientC
 
     void CmdNextTeam(string[] args)
     {
-        if (m_LocalPlayer == null || m_LocalPlayer.playerState == null)
+        if (m_LocalPlayer == null || !m_LocalPlayer.TryGetPlayerState(m_GameWorld.GetEntityManager(), out var playerState))
             return;
 
         if (Game.allowCharChange.IntValue != 1)
             return;
 
-        m_requestedPlayerSettings.teamId = (short)(m_LocalPlayer.playerState.teamIndex + 1);
+        m_requestedPlayerSettings.teamId = (short)(playerState.teamIndex + 1);
         if (m_requestedPlayerSettings.teamId > 1)
             m_requestedPlayerSettings.teamId = 0;
         m_playerSettingsUpdated = true;

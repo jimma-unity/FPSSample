@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using Unity.Collections;
 using UnityEngine;
 using Unity.Entities;
 using UnityEngine.UI;
@@ -21,8 +22,8 @@ public partial class GameModeSystemClient : SystemBase
     protected override void OnCreate()
     {
         base.OnCreate();
-        PlayersGroup = GetEntityQuery(typeof(PlayerState));
-        GameModesGroup = GetEntityQuery(typeof(GameMode));
+        PlayersGroup = GetEntityQuery(ComponentType.ReadOnly<PlayerStateData>());
+        GameModesGroup = GetEntityQuery(ComponentType.ReadOnly<GameModeData>());
     }
 
     protected override void OnDestroy()
@@ -48,8 +49,19 @@ public partial class GameModeSystemClient : SystemBase
         var scoreboardUI = Game.game.clientFrontend.scoreboardPanel.uiBinding;
         var overlayUI = Game.game.clientFrontend.gameScorePanel;
 
-        var playerStateArray = PlayersGroup.ToComponentArray<PlayerState>();
-        var gameModeArray = GameModesGroup.ToComponentArray<GameMode>();
+        var playerStateArray = PlayersGroup.ToComponentDataArray<PlayerStateData>(Allocator.Temp);
+
+        var hasLocalPlayer = false;
+        PlayerStateData localPlayer = default;
+        foreach (var player in playerStateArray)
+        {
+            // TODO (petera) this feels kind of hacky
+            if (player.playerId == m_LocalPlayerId)
+            {
+                localPlayer = player;
+                hasLocalPlayer = true;
+            }
+        }
         
         // Update individual player stats
 
@@ -61,15 +73,11 @@ public partial class GameModeSystemClient : SystemBase
             var player = playerStateArray[i];
             var teamIndex = player.teamIndex;
 
-            // TODO (petera) this feels kind of hacky
-            if (player.playerId == m_LocalPlayerId)
-                m_LocalPlayer = player;
-
             var teamColor = Color.white;
             int scoreBoardColumn = 0;
-            if(m_LocalPlayer)
+            if(hasLocalPlayer)
             {
-                bool friendly = teamIndex == m_LocalPlayer.teamIndex;
+                bool friendly = teamIndex == localPlayer.teamIndex;
                 teamColor = friendly ? Game.game.gameColors[(int)Game.GameColor.Friend]: Game.game.gameColors[(int)Game.GameColor.Enemy];
                 scoreBoardColumn = friendly ? 0 : 1;
             }
@@ -119,17 +127,17 @@ public partial class GameModeSystemClient : SystemBase
             }
         }
 
-        if (m_LocalPlayer == null)
+        if (!hasLocalPlayer)
             return;
         
         // Update gamemode overlay
-        GameDebug.Assert(gameModeArray.Length < 2);
-        var gameMode = gameModeArray.Length > 0 ? gameModeArray[0] : null;
-        if(gameMode != null)
+        GameDebug.Assert(GameModesGroup.CalculateEntityCount() < 2);
+        var hasGameMode = GameModesGroup.TryGetSingleton<GameModeData>(out var gameMode);
+        if(hasGameMode)
         {
-            if (m_LocalPlayer.displayGameResult)
+            if (localPlayer.displayGameResult)
             {
-                overlayUI.message.text = m_LocalPlayer.gameResult.ToConstantString();
+                overlayUI.message.text = localPlayer.gameResult.ToConstantString();
             }
             else
                 overlayUI.message.text = "";
@@ -137,28 +145,30 @@ public partial class GameModeSystemClient : SystemBase
             var timeLeft = System.TimeSpan.FromSeconds(gameMode.gameTimerSeconds);
 
             overlayUI.timer.Format("{0}:{1:00}", timeLeft.Minutes, timeLeft.Seconds);
-            overlayUI.timerMessage.text = gameMode.gameTimerMessage;
-            overlayUI.objective.text = m_LocalPlayer.goalString;
-            overlayUI.SetObjectiveProgress(m_LocalPlayer.goalCompletion, (int)m_LocalPlayer.goalAttackers, (int)m_LocalPlayer.goalDefenders, Game.game.gameColors[m_LocalPlayer.goalDefendersColor], Game.game.gameColors[m_LocalPlayer.goalAttackersColor]);
+            overlayUI.timerMessage.Set(gameMode.gameTimerMessage);
+            overlayUI.objective.Set(localPlayer.goalString);
+            overlayUI.SetObjectiveProgress(localPlayer.goalCompletion, (int)localPlayer.goalAttackers, (int)localPlayer.goalDefenders, Game.game.gameColors[localPlayer.goalDefendersColor], Game.game.gameColors[localPlayer.goalAttackersColor]);
         }
 
-        overlayUI.action.text = m_LocalPlayer.playerAction.ToConstantString();
+        overlayUI.action.text = localPlayer.playerAction.ToConstantString();
+
+        if (!hasGameMode)
+            return;
 
         if(gameMode.teamScore0 >= 0 && gameMode.teamScore1 >= 0)
         {
             var friendColor = Game.game.gameColors[(int)Game.GameColor.Friend];
             var enemyColor = Game.game.gameColors[(int)Game.GameColor.Enemy];
-            overlayUI.team1Score.Format("{0}", m_LocalPlayer.teamIndex == 0 ? gameMode.teamScore0 : gameMode.teamScore1);
+            overlayUI.team1Score.Format("{0}", localPlayer.teamIndex == 0 ? gameMode.teamScore0 : gameMode.teamScore1);
             overlayUI.team1Score.color = friendColor;
-            overlayUI.team2Score.Format("{0}", m_LocalPlayer.teamIndex == 0 ? gameMode.teamScore1 :  gameMode.teamScore0);
+            overlayUI.team2Score.Format("{0}", localPlayer.teamIndex == 0 ? gameMode.teamScore1 :  gameMode.teamScore0);
             overlayUI.team2Score.color = enemyColor;
         }
-        scoreboardUI.teams[0].score.Format("{0}", m_LocalPlayer.teamIndex == 0 ? gameMode.teamScore0 : gameMode.teamScore1);
-        scoreboardUI.teams[1].score.Format("{0}", m_LocalPlayer.teamIndex == 0 ? gameMode.teamScore1 : gameMode.teamScore0);
-        scoreboardUI.teams[0].name.text = m_LocalPlayer.teamIndex == 0 ? gameMode.teamName0 : gameMode.teamName1;
-        scoreboardUI.teams[1].name.text = m_LocalPlayer.teamIndex == 0 ? gameMode.teamName1 : gameMode.teamName0;
+        scoreboardUI.teams[0].score.Format("{0}", localPlayer.teamIndex == 0 ? gameMode.teamScore0 : gameMode.teamScore1);
+        scoreboardUI.teams[1].score.Format("{0}", localPlayer.teamIndex == 0 ? gameMode.teamScore1 : gameMode.teamScore0);
+        scoreboardUI.teams[0].name.Set(localPlayer.teamIndex == 0 ? gameMode.teamName0 : gameMode.teamName1);
+        scoreboardUI.teams[1].name.Set(localPlayer.teamIndex == 0 ? gameMode.teamName1 : gameMode.teamName0);
     }
 
     int m_LocalPlayerId;
-    PlayerState m_LocalPlayer;
 }

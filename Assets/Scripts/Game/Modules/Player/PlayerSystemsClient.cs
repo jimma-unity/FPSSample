@@ -11,7 +11,7 @@ public partial class ResolvePlayerReference : BaseComponentSystem
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(PlayerState));
+        Group = GetEntityQuery(ComponentType.ReadOnly<PlayerStateData>());
     }
 
     public void SetLocalPlayer(LocalPlayer localPlayer)
@@ -25,12 +25,13 @@ public partial class ResolvePlayerReference : BaseComponentSystem
             return;
         
         // Find player with correct player id
-        var playerStateArray = Group.ToComponentArray<PlayerState>();
+        var entityArray = Group.ToEntityArray(Allocator.Temp);
+        var playerStateArray = Group.ToComponentDataArray<PlayerStateData>(Allocator.Temp);
         for(var playerIndex=0;playerIndex < playerStateArray.Length; playerIndex++)
         {
             if (playerStateArray[playerIndex].playerId == m_LocalPlayer.playerId)
             {
-                m_LocalPlayer.playerState = playerStateArray[playerIndex];
+                m_LocalPlayer.playerEntity = entityArray[playerIndex];
                 break;
             }
         }
@@ -54,10 +55,8 @@ public partial class UpdateServerEntityComponent : BaseComponentSystem
         {
             var localPlayer = localPlayerC.Value;
 
-            if (localPlayer.playerState == null)
+            if (!localPlayer.TryGetPlayerState(EntityManager, out var player))
                 continue;
-
-            var player = localPlayer.playerState;
 
             if (player.controlledEntity != localPlayer.controlledEntity)
             {

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Xml.Schema;
+using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 
@@ -153,6 +154,19 @@ unsafe public struct NetworkWriter
 
         value.CopyTo(0, _writeStringBuf, 0, value.Length);
         WriteString(name, _writeStringBuf, value.Length, maxLength, overrunBehaviour);
+    }
+
+    // Same format on the wire as a string with the default max length, but without allocating
+    public void WriteString(string name, FixedString64Bytes value)
+    {
+        const int maxLength = 64;
+        ValidateOrGenerateSchema(name, NetworkSchema.FieldType.String, 0, false, 0, maxLength);
+
+        m_Output[m_Position++] = (uint)value.Length;
+        byte* dst = (byte*)(m_Output + m_Position);
+        UnsafeUtility.MemClear(dst, maxLength);
+        UnsafeUtility.MemCpy(dst, value.GetUnsafePtr(), value.Length);
+        m_Position += maxLength / 4;
     }
 
     public void WriteString(string name, char[] value, int length, int maxLength, OverrunBehaviour overrunBehaviour)

@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using System.Collections.Generic;
+using Unity.Collections;
 using UnityEngine;
 
 
@@ -81,6 +82,15 @@ public static class UITextExtensionMethods
                 return;
         }
         me.text = new string(text, 0, length);
+    }
+
+    // Only allocates a string if the text has changed
+    public static unsafe void Set(this TMPro.TextMeshProUGUI me, FixedString64Bytes text)
+    {
+        int l;
+        fixed (char* dst = buf)
+            Unicode.Utf8ToUtf16(text.GetUnsafePtr(), text.Length, dst, out l, buf.Length);
+        me.Set(buf, l);
     }
 
     public static void SetRGB(this UnityEngine.UI.Graphic graphic, Color color)

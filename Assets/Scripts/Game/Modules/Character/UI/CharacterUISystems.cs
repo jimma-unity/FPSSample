@@ -144,7 +144,9 @@ public partial class UpdateCharacterUI : BaseComponentSystem
             }
                 
 
-            characterControl.hud.FrameUpdate(player, cameraSettings);
+            // Without a player state this is the default, which shows no goal
+            player.TryGetPlayerState(EntityManager, out var playerState);
+            characterControl.hud.FrameUpdate(playerState, cameraSettings);
 
             foreach (var charUI in characterControl.registeredCharUIs)
             {

@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Unity.Entities;
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEngine;
@@ -71,16 +72,24 @@ public class ChatSystemServer
             var friendly = string.Format("[{0}:{1:00}] <color=#1D89CC>{2}{3}</color> {4}", minutes, seconds, marker, from.playerSettings.playerName, text);
             var hostile = string.Format("[{0}:{1:00}] <color=#FF3E3E>{2}{3}</color> {4}", minutes, seconds, marker, from.playerSettings.playerName, text);
 
-            var fromTeamIndex = from.player != null ? from.player.teamIndex : -1;
+            var fromTeamIndex = GetTeamIndex(from);
             foreach (var pair in m_Clients)
             {
-                var targetTeamIndex = pair.Value.player != null ? pair.Value.player.teamIndex : -1;
+                var targetTeamIndex = GetTeamIndex(pair.Value);
                 if(fromTeamIndex == targetTeamIndex)
                     SendChatMessage(pair.Key, friendly);
                 else if(type == ChatMessageType.All)
                     SendChatMessage(pair.Key, hostile);
             }
         }
+    }
+
+    static int GetTeamIndex(ServerGameLoop.ClientInfo client)
+    {
+        // Clients have no player while a level is loading
+        if (client.player == Entity.Null)
+            return -1;
+        return World.DefaultGameObjectInjectionWorld.EntityManager.GetComponentData<PlayerStateData>(client.player).teamIndex;
     }
 
     string ParseMessage(ServerGameLoop.ClientInfo from, string message, out ChatMessageType type, out ServerGameLoop.ClientInfo target)

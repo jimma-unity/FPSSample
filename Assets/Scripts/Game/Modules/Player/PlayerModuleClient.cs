@@ -7,12 +7,16 @@ public class PlayerModuleClient
 {
     public bool PlayerStateReady
     {
-        get { return m_LocalPlayer.playerState != null; }
+        get { return m_LocalPlayer.TryGetPlayerState(m_world.GetEntityManager(), out _); }
     }
 
     public bool IsControllingEntity
     {
-        get { return PlayerStateReady && m_LocalPlayer.playerState.controlledEntity != Entity.Null; }
+        get
+        {
+            return m_LocalPlayer.TryGetPlayerState(m_world.GetEntityManager(), out var playerState) &&
+                   playerState.controlledEntity != Entity.Null;
+        }
     }
 
     public void GetBufferedCommandsTick(out int firstTick, out int lastTick)
@@ -114,10 +118,11 @@ public class PlayerModuleClient
 
     public void HandleCommandReset()
     {
-        if (m_LocalPlayer.playerState == null || m_LocalPlayer.playerState.controlledEntity == Entity.Null)
+        if (!IsControllingEntity)
             return;
 
-        var controlledEntity = m_LocalPlayer.playerState.controlledEntity;
+        m_LocalPlayer.TryGetPlayerState(m_world.GetEntityManager(), out var playerState);
+        var controlledEntity = playerState.controlledEntity;
         var commandComponent = m_world.GetEntityManager()
             .GetComponentData<UserCommandComponentData>(controlledEntity);
         if (commandComponent.resetCommandTick > commandComponent.lastResetCommandTick)
@@ -132,7 +137,7 @@ public class PlayerModuleClient
 
     public void ResolveReferenceFromLocalPlayerToPlayer() 
     {
-        if (m_LocalPlayer.playerState == null)
+        if (!PlayerStateReady)
             m_ResolvePlayerReference.Update();
     }
 
@@ -147,7 +152,7 @@ public class PlayerModuleClient
     }
     public static void StoreCommand(LocalPlayer localPlayer, int tick)
     {
-        if (localPlayer.playerState == null)
+        if (localPlayer.playerEntity == Entity.Null)
             return;
 
         localPlayer.command.checkTick = tick;
@@ -168,7 +173,7 @@ public class PlayerModuleClient
     // Fetches command for a tick and stores it in the UserCommandComponent
     public void RetrieveCommand(int tick)
     {
-        GameDebug.Assert(m_LocalPlayer.playerState != null, "No player state set");
+        GameDebug.Assert(m_LocalPlayer.playerEntity != Entity.Null, "No player state set");
         if (m_LocalPlayer.controlledEntity == Entity.Null)
             return;
       
@@ -199,7 +204,7 @@ public class PlayerModuleClient
     }
     public static void SendCommand(LocalPlayer localPlayer, int tick)
     {
-        if (localPlayer.playerState == null)
+        if (localPlayer.playerEntity == Entity.Null)
             return;
 
         var command =  UserCommand.defaultCommand;

@@ -100,11 +100,10 @@ public class ThinClientGameWorld
         m_localPlayer.networkClient = m_NetworkClient;
         m_localPlayer.command.lookPitch = 90;
 
-        var ps = m_localPlayer.gameObject.AddComponent<PlayerState>();
-        ps.playerId = playerId;
-        ps.playerName = "asdf";
-
-        m_localPlayer.playerState = ps;
+        // Snapshots are dropped, so the player state never gets replicated. Commands are only sent when there is one
+        var entityManager = m_GameWorld.GetEntityManager();
+        m_localPlayer.playerEntity = entityManager.CreateEntity(typeof(PlayerStateData));
+        entityManager.SetComponentData(m_localPlayer.playerEntity, new PlayerStateData { playerId = playerId, playerName = "asdf" });
 
         return m_localPlayer;
     }

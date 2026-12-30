@@ -1,4 +1,5 @@
-﻿using System.Collections;
+﻿using Unity.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Unity.Entities;
@@ -26,7 +27,7 @@ public class GameModeAssault : IGameMode
         m_World = world;
         m_GameModeSystemServer = gameModeSystemServer;
 
-        m_PlayersGroup = m_GameModeSystemServer.GetEntityQuery(typeof(PlayerState));
+        m_PlayersGroup = m_GameModeSystemServer.GetEntityQuery(typeof(PlayerStateData));
         m_CapturePointGroup = m_GameModeSystemServer.GetEntityQuery(typeof(CapturePoint));
 
         // Create teams
@@ -66,7 +67,7 @@ public class GameModeAssault : IGameMode
             case Phase.PreGame:
                 if (m_GameModeSystemServer.GetGameTimer() == 0)
                 {
-                    if (m_PlayersGroup.ToComponentArray<PlayerState>().Length < minPlayers.IntValue)
+                    if (m_PlayersGroup.CalculateEntityCount() < minPlayers.IntValue)
                     {
                         m_GameModeSystemServer.chatSystem.SendChatAnnouncement("Waiting for more players.");
                         m_GameModeSystemServer.StartGameTimer(preMatchTime, "PreMatch");
@@ -106,17 +107,17 @@ public class GameModeAssault : IGameMode
                 {
                     var l = StringFormatter.Write(ref _msgBuf, 0, "Match over! {0} won!", m_GameModeSystemServer.teams[winTeam].name);
                     m_GameModeSystemServer.chatSystem.SendChatAnnouncement(new CharBufView(_msgBuf, l));
-                    var players = m_PlayersGroup.ToComponentArray<PlayerState>();
+                    var players = m_PlayersGroup.ToEntityArray(Allocator.Temp);
                     for (var i = 0; i < players.Length; i++)
                     {
-                        var p = players[i];
+                        ref var p = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(players[i]);
                         p.displayGameResult = true;
                         p.gameResult = p.teamIndex == winTeam ? GameResult.Victory : GameResult.Defeat;
                         p.displayGoal = false;
                         p.goalString = "";
                         p.goalCompletion = -1.0f;
 
-                        if (p.controlledEntity != Entity.Null)
+                        if (m_World.GetEntityManager().HasComponent<HealthStateData>(p.controlledEntity))
                         {
                             var healthState = m_World.GetEntityManager()
                                 .GetComponentData<HealthStateData>(p.controlledEntity);
@@ -134,10 +135,10 @@ public class GameModeAssault : IGameMode
             case Phase.PostGame:
                 if (m_GameModeSystemServer.GetGameTimer() == 0)
                 {
-                    var players = m_PlayersGroup.ToComponentArray<PlayerState>();
+                    var players = m_PlayersGroup.ToEntityArray(Allocator.Temp);
                     for (var i = 0; i < players.Length; i++)
                     {
-                        var playerState = players[i];
+                        ref var playerState = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(players[i]);
                         playerState.displayGameResult = false;
                     }
                     m_GameModeSystemServer.Restart();
@@ -149,20 +150,21 @@ public class GameModeAssault : IGameMode
         m_GameModeSystemServer.teams[s_AttackTeam].score = m_NumCaptured;
         m_GameModeSystemServer.teams[s_DefendTeam].score = 0;
         
-        m_GameModeSystemServer.gameModeState.teamScore0 = m_GameModeSystemServer.teams[0].score;
-        m_GameModeSystemServer.gameModeState.teamScore1 = m_GameModeSystemServer.teams[1].score;
+        m_GameModeSystemServer.UpdateTeamScores();
     }
 
-    public void OnPlayerJoin(PlayerState player)
+    public void OnPlayerJoin(Entity player)
     {
-        player.score = 0;
+        m_GameModeSystemServer.GetComponentRef<PlayerStateData>(player).score = 0;
         m_GameModeSystemServer.AssignTeam(player);
     }
 
-    public void OnPlayerKilled(PlayerState victim, PlayerState killer)
+    public void OnPlayerKilled(Entity victimEntity, Entity killerEntity)
     {
-        if (killer != null)
+        if (killerEntity != Entity.Null)
         {
+            ref readonly var victim = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(victimEntity);
+            ref var killer = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(killerEntity);
             if (killer.teamIndex != victim.teamIndex)
             {
                 killer.score++;
@@ -189,12 +191,13 @@ public class GameModeAssault : IGameMode
         var defendersBasePoint = m_DefendersBasePoint == null ? Vector3.zero : m_DefendersBasePoint.transform.position;
         var attackersBasePoint = m_AttackersBasePoint == null ? Vector3.zero : m_AttackersBasePoint.transform.position;
 
-        var players = m_PlayersGroup.ToComponentArray<PlayerState>();
+        var players = m_PlayersGroup.ToEntityArray(Allocator.Temp);
 
         for (int i = 0; i < players.Length; i++)
         {
-            var player = players[i];
-            if (player.controlledEntity == Entity.Null)
+            ref var player = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(players[i]);
+            // Skip players without a character, e.g. spectators
+            if (!m_World.GetEntityManager().HasComponent<HealthStateData>(player.controlledEntity))
                 continue;
 
             var healthState = m_World.GetEntityManager().GetComponentData<HealthStateData>(player.controlledEntity);
@@ -240,7 +243,7 @@ public class GameModeAssault : IGameMode
 
         for (int i = 0; i < players.Length; i++)
         {
-            var player = players[i];
+            ref var player = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(players[i]);
 
             // TODO (petera) ok to brute force settings every frame?
             player.displayGoal = true;
@@ -331,8 +334,9 @@ public class GameModeAssault : IGameMode
     }
 
     int m_LastSpawnIdx = 0;
-    public void OnPlayerRespawn(PlayerState player, ref Vector3 position, ref Quaternion rotation)
+    public void OnPlayerRespawn(Entity playerEntity, ref Vector3 position, ref Quaternion rotation)
     {
+        ref readonly var player = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(playerEntity);
         SpawnPoint[] spawns = null;
         if (player.teamIndex == s_AttackTeam && m_AttackersBasePoint != null)
             spawns = m_AttackersBasePoint.spawns;

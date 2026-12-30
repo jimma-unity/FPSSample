@@ -1,11 +1,11 @@
-﻿using UnityEngine;
-using Unity.Entities;
+﻿using Unity.Entities;
 
 
-public class PlayerCharacterControl : MonoBehaviour 
+public struct PlayerCharacterControl : IComponentData
 {
-    public int characterType = -1; 
-    public int requestedCharacterType = -1;
+    // -1 means not set
+    public int characterType; 
+    public int requestedCharacterType;
 }
 
 [DisableAutoCreation]
@@ -17,10 +17,10 @@ public partial class PlayerCharacterControlSystem : SystemBase
     protected override void OnUpdate()
     {
         foreach (var playerC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<PlayerState>>()
+                 SystemAPI.Query<RefRO<PlayerStateData>>()
                      .WithAll<PlayerCharacterControl>())
         {
-            var player = playerC.Value;
+            ref readonly var player = ref playerC.ValueRO;
             var controlledEntity = player.controlledEntity;
 
             if (controlledEntity == Entity.Null || !EntityManager.HasComponent<Character>(controlledEntity))

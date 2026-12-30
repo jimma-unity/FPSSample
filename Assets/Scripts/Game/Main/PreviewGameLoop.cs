@@ -10,9 +10,9 @@ public partial class PreviewGameMode : BaseComponentSystem
 {
     public int respawnDelay = 20;
     
-    public PreviewGameMode(GameWorld world, PlayerState Player) : base(world)
+    public PreviewGameMode(GameWorld world, Entity player) : base(world)
     {
-        m_Player = Player;
+        m_Player = player;
         
         // Fallback spawnpos!
         m_SpawnPos = new Vector3(0.0f, 2.0f, 0.0f);
@@ -21,12 +21,12 @@ public partial class PreviewGameMode : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        var playerEntity = m_Player.gameObject.GetComponent<GameObjectEntity>().Entity;    
-        var charControl = m_world.GetEntityManager().GetComponentObject<PlayerCharacterControl>(playerEntity);
+        var charControl = EntityManager.GetComponentData<PlayerCharacterControl>(m_Player);
         if (charControl.requestedCharacterType != -1 && charControl.characterType != charControl.requestedCharacterType)
         {
             charControl.characterType = charControl.requestedCharacterType;
             charControl.requestedCharacterType = -1;
+            EntityManager.SetComponentData(m_Player, charControl);
 
             GameDebug.Log(string.Format("PreviewGameMode. Respawning as char requested. New chartype:{0}", charControl.characterType));
             
@@ -34,7 +34,8 @@ public partial class PreviewGameMode : BaseComponentSystem
             return;
         }
         
-        if (m_Player.controlledEntity == Entity.Null)
+        var controlledEntity = EntityManager.GetComponentData<PlayerStateData>(m_Player).controlledEntity;
+        if (controlledEntity == Entity.Null)
         {
             GameDebug.Log(string.Format("PreviewGameMode. Spawning as we have to char. Chartype:{0}", charControl.characterType));
             
@@ -42,9 +43,9 @@ public partial class PreviewGameMode : BaseComponentSystem
             return;
         }
 
-        if (m_world.GetEntityManager().HasComponent<HealthStateData>(m_Player.controlledEntity))
+        if (m_world.GetEntityManager().HasComponent<HealthStateData>(controlledEntity))
         {
-            var healthState = m_world.GetEntityManager().GetComponentData<HealthStateData>(m_Player.controlledEntity);
+            var healthState = m_world.GetEntityManager().GetComponentData<HealthStateData>(controlledEntity);
             if (!m_respawnPending && healthState.health == 0)
             {
                 m_respawnPending = true;
@@ -61,43 +62,44 @@ public partial class PreviewGameMode : BaseComponentSystem
 
     void Spawn(bool keepCharPosition)
     {
-        var playerEntity = m_Player.gameObject.GetComponent<GameObjectEntity>().Entity;
-        var charControl = EntityManager.GetComponentObject<PlayerCharacterControl>(playerEntity);
+        var player = EntityManager.GetComponentData<PlayerStateData>(m_Player);
+        var charControl = EntityManager.GetComponentData<PlayerCharacterControl>(m_Player);
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
         
-        if (keepCharPosition && m_Player.controlledEntity != Entity.Null && 
-            m_world.GetEntityManager().HasComponent<CharacterInterpolatedData>(m_Player.controlledEntity))
+        if (keepCharPosition && player.controlledEntity != Entity.Null && 
+            m_world.GetEntityManager().HasComponent<CharacterInterpolatedData>(player.controlledEntity))
         {
-            var charPresentationState = m_world.GetEntityManager().GetComponentData<CharacterInterpolatedData>(m_Player.controlledEntity);
+            var charPresentationState = m_world.GetEntityManager().GetComponentData<CharacterInterpolatedData>(player.controlledEntity);
             m_SpawnPos = charPresentationState.position;
             m_SpawnRot = Quaternion.Euler(0f, charPresentationState.rotation, 0f);
         } 
         else
-            FindSpawnTransform();
+            FindSpawnTransform(player.teamIndex);
 
         // Despawn old controlled
-        if (m_Player.controlledEntity != Entity.Null)
+        if (player.controlledEntity != Entity.Null)
         {
-            if (EntityManager.HasComponent<Character>(m_Player.controlledEntity))
+            if (EntityManager.HasComponent<Character>(player.controlledEntity))
             {
-                CharacterDespawnRequest.Create(ecb, m_Player.controlledEntity);
+                CharacterDespawnRequest.Create(ecb, player.controlledEntity);
             }  
             
-            m_Player.controlledEntity = Entity.Null;
+            player.controlledEntity = Entity.Null;
+            EntityManager.SetComponentData(m_Player, player);
         }
 
         if (charControl.characterType == 1000)
         {
-            SpectatorCamSpawnRequest.Create(ecb, m_SpawnPos, m_SpawnRot, playerEntity);
+            SpectatorCamSpawnRequest.Create(ecb, m_SpawnPos, m_SpawnRot, m_Player);
         }
         else
-            CharacterSpawnRequest.Create(ecb, charControl.characterType, m_SpawnPos, m_SpawnRot, playerEntity);
+            CharacterSpawnRequest.Create(ecb, charControl.characterType, m_SpawnPos, m_SpawnRot, m_Player);
         
         ecb.Playback(EntityManager);
         ecb.Dispose();
     }
     
-    void FindSpawnTransform()
+    void FindSpawnTransform(int teamIndex)
     {
         // Find random spawnpoint that matches teamIndex
         var spawnpoints = Object.FindObjectsOfType<SpawnPoint>();
@@ -105,7 +107,7 @@ public partial class PreviewGameMode : BaseComponentSystem
         for (var i = 0; i < spawnpoints.Length; ++i)
         {
             var sp = spawnpoints[(i + offset) % spawnpoints.Length];
-            if (sp.teamIndex != m_Player.teamIndex) continue;
+            if (sp.teamIndex != teamIndex) continue;
             m_SpawnPos = sp.transform.position;
             m_SpawnRot = sp.transform.rotation;
             return;
@@ -118,7 +120,7 @@ public partial class PreviewGameMode : BaseComponentSystem
             for (var i = 0; i < bakedSpawnPoints.Length; ++i)
             {
                 var sp = bakedSpawnPoints[(i + offset) % bakedSpawnPoints.Length];
-                if (sp.teamIndex != m_Player.teamIndex) continue;
+                if (sp.teamIndex != teamIndex) continue;
                 m_SpawnPos = sp.position;
                 m_SpawnRot = sp.rotation;
                 return;
@@ -134,7 +136,7 @@ public partial class PreviewGameMode : BaseComponentSystem
 
     EntityQuery m_BakedSpawnPointGroup;
     
-    PlayerState m_Player;
+    Entity m_Player;    // Has PlayerStateData
     Vector3 m_SpawnPos;
     Quaternion m_SpawnRot;
 
@@ -254,10 +256,9 @@ public class PreviewGameLoop : Game.IGameLoop
         // Spawn PlayerState, Character and link up LocalPlayer
         m_Player = m_PlayerModuleServer.CreatePlayer(m_GameWorld, 0, "LocalHero", true);
         
-        var playerEntity = m_Player.gameObject.GetComponent<GameObjectEntity>().Entity; 
-        var charControl = m_GameWorld.GetEntityManager().GetComponentObject<PlayerCharacterControl>(playerEntity);
+        var charControl = m_GameWorld.GetEntityManager().GetComponentData<PlayerCharacterControl>(m_Player);
         charControl.characterType = math.max(Game.characterType.IntValue,0);
-        m_Player.teamIndex = 0;
+        m_GameWorld.GetEntityManager().SetComponentData(m_Player, charControl);
 
         m_previewGameMode = m_GameWorld.GetECSWorld().AddSystemManaged(new PreviewGameMode(m_GameWorld, m_Player));
 
@@ -472,7 +473,7 @@ public class PreviewGameLoop : Game.IGameLoop
     
     void CmdNextHero(string[] args)
     {
-        if (m_Player == null)
+        if (m_Player == Entity.Null)
             return;
 
         if (Game.allowCharChange.IntValue != 1)
@@ -481,52 +482,55 @@ public class PreviewGameLoop : Game.IGameLoop
         var charSetupRegistry = m_resourceSystem.GetResourceRegistry<HeroTypeRegistry>();
         var charSetupCount = charSetupRegistry.entries.Count;
 
-        var playerEntity = m_Player.gameObject.GetComponent<GameObjectEntity>().Entity; 
-        var charControl = m_GameWorld.GetEntityManager().GetComponentObject<PlayerCharacterControl>(playerEntity);
+        var charControl = m_GameWorld.GetEntityManager().GetComponentData<PlayerCharacterControl>(m_Player);
 
         charControl.requestedCharacterType = charControl.characterType + 1;
         if (charControl.requestedCharacterType >= charSetupCount)    
             charControl.requestedCharacterType = 0;
+        m_GameWorld.GetEntityManager().SetComponentData(m_Player, charControl);
         
         GameDebug.Log(string.Format("PreviewGameLoop. Requesting char:{0}", charControl.requestedCharacterType));
     }
     
     void CmdSpectatorCam(string[] args)
     {
-        if (m_Player == null)
+        if (m_Player == Entity.Null)
             return;
 
         if (Game.allowCharChange.IntValue != 1)
             return;
  
-        var playerEntity = m_Player.gameObject.GetComponent<GameObjectEntity>().Entity; 
-        var charControl = m_GameWorld.GetEntityManager().GetComponentObject<PlayerCharacterControl>(playerEntity);
+        var charControl = m_GameWorld.GetEntityManager().GetComponentData<PlayerCharacterControl>(m_Player);
 
         // Until we have better way of controlling other units than character, the spectator cam gets type 1000         
-        charControl.requestedCharacterType = 1000;    
+        charControl.requestedCharacterType = 1000;
+        m_GameWorld.GetEntityManager().SetComponentData(m_Player, charControl);
     }
 
     void CmdRespawn(string[] args)
     {
-        if (m_Player == null)
+        if (m_Player == Entity.Null)
             return;
 
         m_previewGameMode.respawnDelay = args.Length == 0 ? 3 : int.Parse(args[0]);
         
-        var healthState = m_GameWorld.GetEntityManager().GetComponentData<HealthStateData>(m_Player.controlledEntity);
+        var controlledEntity = m_GameWorld.GetEntityManager().GetComponentData<PlayerStateData>(m_Player).controlledEntity;
+        var healthState = m_GameWorld.GetEntityManager().GetComponentData<HealthStateData>(controlledEntity);
         healthState.health = 0;
-        m_GameWorld.GetEntityManager().SetComponentData(m_Player.controlledEntity, healthState);
+        m_GameWorld.GetEntityManager().SetComponentData(controlledEntity, healthState);
     }
     
 
     void CmdNextTeam(string[] args)
     {
-        if (m_Player == null)
+        if (m_Player == Entity.Null)
             return;
 
-        m_Player.teamIndex++;
-        if (m_Player.teamIndex > 1)
-            m_Player.teamIndex = 0;
+        var player = m_GameWorld.GetEntityManager().GetComponentData<PlayerStateData>(m_Player);
+        player.teamIndex++;
+        if (player.teamIndex > 1)
+            player.teamIndex = 0;
+        m_GameWorld.GetEntityManager().SetComponentData(m_Player, player);
     }
     
     enum PreviewState
@@ -581,7 +585,7 @@ public class PreviewGameLoop : Game.IGameLoop
     FanSystem m_FanSystem;
     TranslateScaleSystem m_TranslateScaleSystem;
     
-    PlayerState m_Player;
+    Entity m_Player;    // Has PlayerStateData
 
     GameTime gameTime = new GameTime(60);
 }

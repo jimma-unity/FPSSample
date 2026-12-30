@@ -127,10 +127,8 @@ public class ClientFrontend : MonoBehaviour
         m_ShowScorePanel = showScorePanel;
     }
 
-    public void UpdateIngame(GameMode gameMode, LocalPlayer localPlayer)
+    public void UpdateIngame(in PlayerStateData playerState)
     {
-        var playerState = localPlayer.playerState;
-
         // Scoreboard
         scoreboardPanel.SetPanelActive(playerState.displayScoreBoard || Game.Input.GetKeyNoBlock(Key.Tab) || m_ShowScorePanel);
 
@@ -152,27 +150,27 @@ partial class ClientFrontendUpdate : BaseComponentSystem
     protected override void OnCreate()
     {
         base.OnCreate();
-        m_gameModeGroup = GetEntityQuery(typeof(GameMode));
+        m_gameModeGroup = GetEntityQuery(ComponentType.ReadOnly<GameModeData>());
         m_localPlayerGroup = GetEntityQuery(typeof(LocalPlayer));
     }
 
     protected override void OnUpdate()
     {
-        var gameModeArray = m_gameModeGroup.ToComponentArray<GameMode>();
-        if (gameModeArray.Length == 0)
+        var gameModeCount = m_gameModeGroup.CalculateEntityCount();
+        if (gameModeCount == 0)
             return;
 
-        GameDebug.Assert(gameModeArray.Length == 1, "There should only be one gamemode. Found:{0}",
-            gameModeArray.Length);
+        GameDebug.Assert(gameModeCount == 1, "There should only be one gamemode. Found:{0}",
+            gameModeCount);
 
         var localPlayerArray = m_localPlayerGroup.ToComponentArray<LocalPlayer>();
         GameDebug.Assert(localPlayerArray.Length == 1, "There should only be one localplayer. Found:{0}",
             localPlayerArray.Length);
 
-        var gameMode = gameModeArray[0];
         var localPlayer = localPlayerArray[0];
 
-        Game.game.clientFrontend.UpdateIngame(gameMode, localPlayer);
+        if (localPlayer.TryGetPlayerState(EntityManager, out var playerState))
+            Game.game.clientFrontend.UpdateIngame(playerState);
     }
 
 }

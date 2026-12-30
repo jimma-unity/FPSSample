@@ -1,4 +1,5 @@
 using System;
+using Unity.Collections;
 using UnityEngine;
 
 public struct FormatSpec
@@ -14,7 +15,7 @@ public interface IConverter<T>
     unsafe void Convert(ref char* dst, char* end, T value, FormatSpec formatSpec);
 }
 
-public class Converter : IConverter<int>, IConverter<float>, IConverter<string>, IConverter<byte>, IConverter<CharBufView>
+public class Converter : IConverter<int>, IConverter<float>, IConverter<string>, IConverter<byte>, IConverter<CharBufView>, IConverter<FixedString64Bytes>
 {
     public static Converter instance = new Converter();
 
@@ -81,6 +82,28 @@ public class Converter : IConverter<int>, IConverter<float>, IConverter<string>,
 
         for (int i = 0, l = value.length; i < l && dst < end; i++)
             *dst++ = value.buf[i+value.start];
+
+        while (rpadding-- > 0 && dst < end)
+            *dst++ = ' ';
+    }
+
+    unsafe void IConverter<FixedString64Bytes>.Convert(ref char* dst, char* end, FixedString64Bytes value, FormatSpec formatSpec)
+    {
+        // UTF-16 never needs more chars than UTF-8 needs bytes
+        var chars = stackalloc char[FixedString64Bytes.UTF8MaxLengthInBytes];
+        Unicode.Utf8ToUtf16(value.GetUnsafePtr(), value.Length, chars, out var length, FixedString64Bytes.UTF8MaxLengthInBytes);
+
+        int lpadding = 0, rpadding = 0;
+        if (formatSpec.argWidth < 0)
+            rpadding = -formatSpec.argWidth - length;
+        else
+            lpadding = formatSpec.argWidth - length;
+
+        while (lpadding-- > 0 && dst < end)
+            *dst++ = ' ';
+
+        for (int i = 0; i < length && dst < end; i++)
+            *dst++ = chars[i];
 
         while (rpadding-- > 0 && dst < end)
             *dst++ = ' ';

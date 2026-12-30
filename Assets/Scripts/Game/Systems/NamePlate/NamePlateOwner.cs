@@ -1,5 +1,6 @@
 ﻿using System;
 using UnityEngine;
+using Unity.Collections;
 using Unity.Entities;
 using UnityEngine.Profiling;
 using System.Collections.Generic;
@@ -11,7 +12,7 @@ public class NamePlateOwner : MonoBehaviour
 	public Transform namePlateTransform;
 
 	[NonSerialized] public bool visible = true;
-	[NonSerialized] public string text;
+	[NonSerialized] public FixedString64Bytes text;
 	[NonSerialized] public int team;
 	[NonSerialized] public float health;
 	[NonSerialized] public NamePlate namePlate;
@@ -61,7 +62,7 @@ public partial class UpdateNamePlates : BaseComponentSystem
 			break;
 		}
 
-		if (localPlayer == null || localPlayer.playerState == null)
+		if (localPlayer == null || !localPlayer.TryGetPlayerState(EntityManager, out var playerState))
 			return;
 
 		foreach (var (plateOwnerC, charPresentationC) in
@@ -91,7 +92,7 @@ public partial class UpdateNamePlates : BaseComponentSystem
 			// Dont show our own
 			var charPresentation = charPresentationC.Value;
 			var character = charPresentation.character;
-			if (character == localPlayer.playerState.controlledEntity)
+			if (character == playerState.controlledEntity)
 			{
 				SetActiveIfNeeded(root, false);
 				continue;
@@ -114,7 +115,7 @@ public partial class UpdateNamePlates : BaseComponentSystem
 			const int defaultLayerMask = 1 << 0;
 			var occluded = Physics.Raycast(rayStart, v.normalized, distance, defaultLayerMask);
 			
-			var friendly = plateOwner.team == localPlayer.playerState.teamIndex;
+			var friendly = plateOwner.team == playerState.teamIndex;
             var color = friendly ? Game.game.gameColors[(int)Game.GameColor.Friend] : Game.game.gameColors[(int)Game.GameColor.Enemy];
 
 			var showPlate = friendly || !occluded;
@@ -142,7 +143,7 @@ public partial class UpdateNamePlates : BaseComponentSystem
 			SetActiveIfNeeded(plateOwner.namePlate.nameText.gameObject,showNameText);
 			if (showNameText)
 			{
-				plateOwner.namePlate.nameText.text = plateOwner.text;	
+				plateOwner.namePlate.nameText.Set(plateOwner.text);
 				plateOwner.namePlate.nameText.color = color;
 			}
 			

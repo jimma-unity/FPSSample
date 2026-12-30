@@ -14,7 +14,7 @@ public class LocalPlayer : MonoBehaviour
 {
     public int playerId = -1;
 
-    public PlayerState playerState;    
+    public Entity playerEntity;    // Has the PlayerStateData of this player. Null until it has been replicated
     public NetworkClient networkClient;
 
     public UserCommand command = UserCommand.defaultCommand;     
@@ -25,5 +25,18 @@ public class LocalPlayer : MonoBehaviour
     [System.NonSerialized] public float m_debugMovePhaseDuration;
     [System.NonSerialized] public float m_debugMoveTurnSpeed;
     [System.NonSerialized] public float m_debugMoveMag;
+
+    // Returns false if the player state has not been replicated yet or has been despawned 
+    public bool TryGetPlayerState(EntityManager entityManager, out PlayerStateData playerState)
+    {
+        if (!entityManager.HasComponent<PlayerStateData>(playerEntity))
+        {
+            playerState = default;
+            return false;
+        }
+
+        playerState = entityManager.GetComponentData<PlayerStateData>(playerEntity);
+        return true;
+    }
 }
 
