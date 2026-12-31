@@ -17,7 +17,7 @@ public partial class TeleporterSystemServer : BaseComponentSystem
 
             if (t.characterInside != null)
             {
-                if (t.characterInside.owner != Entity.Null && EntityManager.HasComponent<Character>(t.characterInside.owner))
+                if (t.characterInside.owner != Entity.Null && EntityManager.HasComponent<CharacterData>(t.characterInside.owner))
                 {
                     var dstPos = t.targetTeleporter.GetSpawnPositionWorld();
                     var dstRot = t.targetTeleporter.GetSpawnRotationWorld();

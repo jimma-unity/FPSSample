@@ -79,7 +79,7 @@ public partial class PreviewGameMode : BaseComponentSystem
         // Despawn old controlled
         if (player.controlledEntity != Entity.Null)
         {
-            if (EntityManager.HasComponent<Character>(player.controlledEntity))
+            if (EntityManager.HasComponent<CharacterData>(player.controlledEntity))
             {
                 CharacterDespawnRequest.Create(ecb, player.controlledEntity);
             }  

@@ -940,7 +940,7 @@ public class ClientGameLoop : Game.IGameLoop, INetworkCallbacks, INetworkClientC
             return;
 
         if (!m_GameWorld.GetEntityManager()
-            .HasComponent<Character>(playerState.controlledEntity))
+            .HasComponent<CharacterData>(playerState.controlledEntity))
             return;
         
         var charSetupRegistry = m_resourceSystem.GetResourceRegistry<HeroTypeRegistry>();

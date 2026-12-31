@@ -374,7 +374,7 @@ public class CharacterModuleServer : CharacterModuleShared
     public void CleanupPlayer(Entity player)
     {
         var controlledEntity = m_world.GetEntityManager().GetComponentData<PlayerStateData>(player).controlledEntity;
-        if (m_world.GetEntityManager().HasComponent<Character>(controlledEntity))
+        if (m_world.GetEntityManager().HasComponent<CharacterData>(controlledEntity))
         {
             CharacterDespawnRequest.Create(m_world, controlledEntity);
         }

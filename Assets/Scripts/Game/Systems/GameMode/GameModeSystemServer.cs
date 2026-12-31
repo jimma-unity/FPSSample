@@ -248,7 +248,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
                     {
 
                         // Despawn current controlled entity. New entity will be created later
-                        if (EntityManager.HasComponent<Character>(controlledEntity))
+                        if (EntityManager.HasComponent<CharacterData>(controlledEntity))
                         {
                             var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(controlledEntity);
                             var rotation = predictedState.velocity.magnitude > 0.01f ? Quaternion.LookRotation(predictedState.velocity.normalized) : Quaternion.identity;
@@ -300,7 +300,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
                         m_World.worldTime.tickInterval > respawnDelay.IntValue)
                     {
                         // Despawn current controlled entity. New entity will be created later
-                        if (EntityManager.HasComponent<Character>(controlledEntity))
+                        if (EntityManager.HasComponent<CharacterData>(controlledEntity))
                             CharacterDespawnRequest.Create(ecb, controlledEntity);
                         player.controlledEntity = Entity.Null;
                     }

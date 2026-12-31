@@ -6,11 +6,10 @@ using UnityEngine.Profiling;
 
 
 [DisableAutoCreation]
-public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Character, HandleCharacterSpawn.Initialized>
+public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<CharacterData, HandleCharacterSpawn.Initialized>
 {
     public struct Initialized : IComponentData {}
     
-    List<Character> characters = new List<Character>();
     bool server;
     public HandleCharacterSpawn(GameWorld gameWorld, BundledResourceManager resourceManager, bool server) : base(gameWorld)
     {
@@ -19,19 +18,15 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
     }
 
     private List<Entity> entityBuffer = new List<Entity>(8);
-    private List<Character> characterBuffer = new List<Character>(8);
     protected override void Initialize(ref EntityQuery group)
     {
-        // We are not allowed to spawn prefabs while iterating EntityQuery so we copy list of entities and characters.
+        // We are not allowed to spawn prefabs while iterating EntityQuery so we copy list of entities.
         entityBuffer.Clear();
-        characterBuffer.Clear();
         {
             var entityArray = group.ToEntityArray(Allocator.TempJob);
-            var characterArray = group.ToComponentArray<Character>();
             for (var i = 0; i < entityArray.Length; i++)
             {
                 entityBuffer.Add(entityArray[i]);
-                characterBuffer.Add(characterArray[i]);
             }
 
             entityArray.Dispose();
@@ -40,7 +35,6 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
         for (var i = 0; i < entityBuffer.Count; i++)
         {
             var charEntity = entityBuffer[i];
-            var character = characterBuffer[i];
             
             var characterRepAll = EntityManager.GetComponentData<CharacterReplicatedData>(charEntity);
             
@@ -57,7 +51,7 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
 
             var charPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(charPresentationEntity);
             charPresentation.character = charEntity;
-            character.presentations.Add(charPresentation);
+            EntityManager.GetBuffer<CharacterPresentationElement>(charEntity).Add(new CharacterPresentationElement { presentation = charPresentationEntity });
             
             // Setup health
             var healthState = EntityManager.GetComponentData<HealthStateData>(charEntity);
@@ -121,7 +115,8 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
                 var itemCharPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(itemGOE.Entity);
                 itemCharPresentation.character = charEntity;
                 itemCharPresentation.attachToPresentation = charPresentationEntity; 
-                character.presentations.Add(itemCharPresentation);
+                // Spawning invalidates the buffer, so get it again for each item
+                EntityManager.GetBuffer<CharacterPresentationElement>(charEntity).Add(new CharacterPresentationElement { presentation = itemGOE.Entity });
             }
         }
     }
@@ -141,20 +136,18 @@ public partial class HandleCharacterDespawn : BaseComponentSystem
     {
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
 
-        foreach (var (characterC, charEntity) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<Character>>()
+        foreach (var (presentations, charEntity) in
+                 SystemAPI.Query<DynamicBuffer<CharacterPresentationElement>>()
                      .WithAll<DespawningEntity>()
                      .WithEntityAccess())
         {
-            var character = characterC.Value;
-
             var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charEntity);
             moveQuery.Shutdown();
 
             // Remove presentations
-            foreach (var charPresentation in character.presentations)
+            foreach (var element in presentations)
             {
-                m_world.RequestDespawn(charPresentation.gameObject, ecb);
+                m_world.RequestDespawn(ecb, element.presentation);
             }
         }
 
@@ -206,7 +199,7 @@ public partial class UpdateCharPresentationState : BaseComponentSystem
 
         foreach (var (charPredictedStateRO, animStateRO, userCommandRO, entity) in
                  SystemAPI.Query<RefRO<CharacterPredictedData>, RefRO<CharacterInterpolatedData>, RefRO<UserCommandComponentData>>()
-                     .WithAll<ServerEntity, Character>()
+                     .WithAll<ServerEntity, CharacterData>()
                      .WithEntityAccess())
         {
             var charPredictedState = charPredictedStateRO.ValueRO;
@@ -284,7 +277,7 @@ public partial class GroundTest : BaseComponentSystem
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(ServerEntity), typeof(Character), typeof(CharacterPredictedData));
+        Group = GetEntityQuery(typeof(ServerEntity), typeof(CharacterData), typeof(CharacterPredictedData));
     }
 
     List<Entity> m_entityBuffer = new List<Entity>();
@@ -302,7 +295,7 @@ public partial class GroundTest : BaseComponentSystem
         var idx = 0;
         foreach (var (charPredictedStateRO, entity) in
                  SystemAPI.Query<RefRO<CharacterPredictedData>>()
-                     .WithAll<ServerEntity, Character>()
+                     .WithAll<ServerEntity, CharacterData>()
                      .WithEntityAccess())
         {
             var charPredictedState = charPredictedStateRO.ValueRO;

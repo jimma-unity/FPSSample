@@ -91,7 +91,7 @@ public partial class UpdateDestructableProps : BaseComponentSystem
 				if (prop.splashDamage.radius > 0)
 				{
 					var collisionMask = ~0;
-					if (instigator != Entity.Null && EntityManager.HasComponent<Character>(instigator))
+					if (instigator != Entity.Null && EntityManager.HasComponent<CharacterData>(instigator))
 					{
 						var character = EntityManager.GetComponentData<CharacterData>(instigator);
 						collisionMask = ~(1 << character.teamId);

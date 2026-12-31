@@ -13,6 +13,14 @@ public struct CharacterData : IComponentData
     public Entity presentation;    // Main char presentation used updating animation state 
 }
 
+// The presentations of the character itself and of its items. Does not include the first-person ones, which
+// LocalPlayerCharacterControl keeps
+[InternalBufferCapacity(4)]
+public struct CharacterPresentationElement : IBufferElementData
+{
+    public Entity presentation;
+}
+
 // Result of GroundTest
 public struct CharacterGroundData : IComponentData
 {

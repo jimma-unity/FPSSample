@@ -91,7 +91,7 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
         if (player.controlledEntity == Entity.Null)
             return;
 
-        if (entityManager.HasComponent<Character>(player.controlledEntity))
+        if (entityManager.HasComponent<CharacterData>(player.controlledEntity))
             CharacterDespawnRequest.Create(m_GameWorld, player.controlledEntity);
         else
             SpectatorCam.RequestDespawn(m_GameWorld, player.controlledEntity);

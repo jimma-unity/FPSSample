@@ -23,7 +23,7 @@ public partial class PlayerCharacterControlSystem : SystemBase
             ref readonly var player = ref playerC.ValueRO;
             var controlledEntity = player.controlledEntity;
 
-            if (controlledEntity == Entity.Null || !EntityManager.HasComponent<Character>(controlledEntity))
+            if (controlledEntity == Entity.Null || !EntityManager.HasComponent<CharacterData>(controlledEntity))
                 continue;
 
             ref var character = ref SystemAPI.GetComponentRW<CharacterData>(controlledEntity).ValueRW;

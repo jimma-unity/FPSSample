@@ -31,6 +31,53 @@ public class LocalPlayerCharacterControl : MonoBehaviour
     }
 
     public FirstPersonData firstPerson = new FirstPersonData(); 
+
+    CharacterPredictedData[] historyBuffer;
+    private int historyFirstIndex;
+    private int historyCount;
+    
+    public void ShowCharacterHistory(in CharacterPredictedData predictedState)
+    {
+        if(historyBuffer == null)
+            historyBuffer = new CharacterPredictedData[30];
+        
+        var nextIndex = (historyFirstIndex + historyCount) % historyBuffer.Length;
+        historyBuffer[nextIndex] = predictedState;
+//        GameDebug.Log(state.locoState + " sprint:" + state.sprinting + " action:" + state.action);
+            
+        if (historyCount < historyBuffer.Length)
+            historyCount++;
+        else
+            historyFirstIndex = (historyFirstIndex + 1) % historyBuffer.Length;
+
+
+        for (int i = 0; i < historyCount; i++)
+        {
+            var index = (historyFirstIndex + i) % historyBuffer.Length;
+            var state = historyBuffer[index];
+            
+            var y = 2 + i;
+            
+            {
+                var color = (Color32)Color.HSVToRGB(0.21f*(int)state.locoState, 1, 1);
+                var colorRGB = ((color.r >> 4) << 8) | ((color.g >> 4) << 4) | (color.b >> 4); 
+                DebugOverlay.Write(2,y, "^{0}{1}",  colorRGB.ToString("X3"), state.locoState.ToString());
+            }
+            DebugOverlay.Write(14,y, state.sprinting == 1 ? "Sprint" : "no-sprint");
+            {
+                var color = (Color32)Color.HSVToRGB(0.21f*(int)state.action, 1, 1);
+                var colorRGB = ((color.r >> 4) << 8) | ((color.g >> 4) << 4) | (color.b >> 4); 
+                DebugOverlay.Write(26,y, "^{0}{1}:{2}",  colorRGB.ToString("X3"), state.action.ToString(), state.actionStartTick);
+            }
+        }
+
+    }
+
+    public void ClearCharacterHistory()
+    {
+        historyFirstIndex = 0;
+        historyCount = 0;
+    }
 }
 
 
@@ -54,7 +101,7 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
             var localPlayer = localPlayerC.Value;
             var characterControl = characterControlC.Value;
 
-            var controlledChar3PEntity = EntityManager.Exists(localPlayer.controlledEntity) && EntityManager.HasComponent<Character>(localPlayer.controlledEntity)
+            var controlledChar3PEntity = EntityManager.Exists(localPlayer.controlledEntity) && EntityManager.HasComponent<CharacterData>(localPlayer.controlledEntity)
                 ? localPlayer.controlledEntity
                 : Entity.Null;
 
@@ -153,7 +200,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             var characterControl = characterControlC.Value;
             var cameraSettings = cameraSettingsC.Value;
 
-            if (localPlayer.controlledEntity == Entity.Null || !EntityManager.HasComponent<Character>(localPlayer.controlledEntity))
+            if (localPlayer.controlledEntity == Entity.Null || !EntityManager.HasComponent<CharacterData>(localPlayer.controlledEntity))
             {
                 controlledEntity = Entity.Null;
                 continue;
@@ -167,7 +214,6 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
 
             GameDebug.Assert(EntityManager.HasComponent<CharacterInterpolatedData>(localPlayer.controlledEntity),"Controlled entity has no animstate");
 
-            var character = EntityManager.GetComponentObject<Character>(localPlayer.controlledEntity);
             var characterData = SystemAPI.GetComponent<CharacterData>(localPlayer.controlledEntity);
             var charPredictedState = SystemAPI.GetComponent<CharacterPredictedData>(localPlayer.controlledEntity);
 
@@ -179,15 +225,15 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             if (characterChanged)
             {
                 controlledEntity = localPlayer.controlledEntity;
-
+                characterControl.ClearCharacterHistory();
             }
 
             // Update character visibility
             var camProfile = forceThirdPerson ? CameraProfile.ThirdPerson : charPredictedState.cameraProfile;
             var thirdPerson = camProfile != CameraProfile.FirstPerson;
-            foreach (var charPress in character.presentations)
+            foreach (var element in SystemAPI.GetBuffer<CharacterPresentationElement>(localPlayer.controlledEntity))
             {
-                charPress.SetVisible(thirdPerson);
+                EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation).SetVisible(thirdPerson);
             }
             foreach (var charPress in characterControl.firstPerson.presentations)
             {
@@ -266,7 +312,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             // TODO (mogensh) find better place to put this.
             if (LocalPlayerCharacterControl.ShowHistory.IntValue > 0)
             {
-                character.ShowHistory(m_world.worldTime.tick);
+                characterControl.ShowCharacterHistory(charPredictedState);
             }
         }
     }

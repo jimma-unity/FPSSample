@@ -121,7 +121,6 @@ public abstract partial class DeinitializeComponentDataSystem<T> : BaseComponent
 }
 
 public abstract partial class InitializeComponentGroupSystem<T,S> : BaseComponentSystem
-	where T : MonoBehaviour
 	where S : unmanaged, IComponentData
 {
 	EntityQuery IncomingGroup;

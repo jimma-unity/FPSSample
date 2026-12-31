@@ -47,8 +47,9 @@ public static class ManagedRefTypes
         return s_Bindings.TryGetValue(componentType, out binding);
     }
 
-    // The component type that entities carry for a MonoBehaviour: ManagedRef<T> if it's migrated, otherwise T itself
-    public static ComponentType GetComponentType<T>() where T : Component
+    // The component type that entities carry for a MonoBehaviour: ManagedRef<T> if it's migrated, otherwise T itself.
+    // Plain components are returned as they are
+    public static ComponentType GetComponentType<T>()
     {
         return TryGet(typeof(T), out var binding) ? binding.ComponentType : ComponentType.ReadWrite<T>();
     }

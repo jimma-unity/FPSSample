@@ -182,7 +182,7 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 	{
 				
 		// TODO (mogens) dont hardcode center of mass - and dont get from Character. Should be set on hitCollOwner by some other system
-		if (EntityManager.HasComponent<Character>(hitCollisionOwnerEntity))
+		if (EntityManager.HasComponent<CharacterData>(hitCollisionOwnerEntity))
 		{
 			var charPredicedState = EntityManager.GetComponentData<CharacterPredictedData>(hitCollisionOwnerEntity);
 			centerOfMass = charPredicedState.position + Vector3.up * 1.2f;	     

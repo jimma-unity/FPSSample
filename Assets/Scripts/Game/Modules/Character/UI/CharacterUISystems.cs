@@ -70,7 +70,7 @@ public partial class UpdateCharacterUI : BaseComponentSystem
 
 
                 // Set new controlled entity
-                if (EntityManager.HasComponent<Character>(player.controlledEntity))
+                if (EntityManager.HasComponent<CharacterData>(player.controlledEntity))
                 {
                     characterControl.lastRegisteredControlledEntity = player.controlledEntity;
                 }
@@ -81,9 +81,6 @@ public partial class UpdateCharacterUI : BaseComponentSystem
                     EntityManager.Exists(characterControl.lastRegisteredControlledEntity))
                 {
                     var characterEntity = characterControl.lastRegisteredControlledEntity;
-                    var character =
-                        EntityManager.GetComponentObject<Character>(characterEntity);
-
                     var charPresentation = EntityManager.GetComponentData<CharacterData>(characterEntity).presentation;
                     
                     if (EntityManager.HasComponent<CharacterUISetup>(charPresentation))
@@ -97,8 +94,9 @@ public partial class UpdateCharacterUI : BaseComponentSystem
                         }
                     }
 
-                    foreach (var cherPresentation in character.presentations)
+                    foreach (var element in EntityManager.GetBuffer<CharacterPresentationElement>(characterEntity))
                     {
+                        var cherPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation);
                         if (cherPresentation.uiPrefabs == null || cherPresentation.uiPrefabs.Length == 0)
                             continue;
 

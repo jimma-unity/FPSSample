@@ -106,7 +106,7 @@ public partial class GameModeSystemClient : SystemBase
 
             if (player.controlledEntity != Entity.Null)
             {
-                if (EntityManager.HasComponent<Character>(player.controlledEntity))
+                if (EntityManager.HasComponent<CharacterData>(player.controlledEntity))
                 {
                     var character = EntityManager.GetComponentData<CharacterData>(player.controlledEntity);
                     character.teamId = player.teamIndex;
