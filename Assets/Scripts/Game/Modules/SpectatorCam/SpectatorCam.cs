@@ -28,15 +28,8 @@ public struct SpectatorCamData : IComponentData, IReplicatedComponent
 
 
 
-[RequireComponent(typeof(GameObjectEntity))]
-public class SpectatorCam : MonoBehaviour, IEntitySetup
+public static class SpectatorCam
 {
-    public void SetupEntity(EntityManager entityManager, Entity entity)
-    {
-        entityManager.AddComponentData(entity, new SpectatorCamData());
-        entityManager.AddComponentData(entity, new UserCommandComponentData());
-    }
-
     // Does nothing if the entity is not a spectator cam, or is already being despawned
     public static void RequestDespawn(GameWorld world, EntityCommandBuffer commandBuffer, Entity entity)
     {
@@ -162,18 +155,8 @@ public partial class HandleSpectatorCamRequests : BaseComponentSystem
         for(var i =0;i<spawnRequests.Length;i++)
         {
             var request = spawnRequests[i];
-            var resource = m_ResourceManager.GetSingleAssetResource(m_Settings.spectatorCamPrefab);
-
-            GameDebug.Assert(resource != null);
-
-
-            var prefab = (GameObject)resource;
             GameDebug.Log("Spawning spectatorcam");
-            
-            
-            var goe = m_world.Spawn<GameObjectEntity>(prefab);
-            goe.name = prefab.name;
-            var entity = goe.Entity;
+            var entity = m_ResourceManager.CreateEntity(m_Settings.spectatorCamFactory);
 
             var spectatorCam = EntityManager.GetComponentData<SpectatorCamData>(entity);
             spectatorCam.position = request.position;
