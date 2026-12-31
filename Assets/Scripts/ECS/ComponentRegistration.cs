@@ -13,6 +13,7 @@
 
 // ManagedRef<T> for MonoBehaviours migrated off managed components (see ECS/ManagedRef.cs)
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Fan>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<ReplicatedEntity>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Spin>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<TranslateScale>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Twist>))]

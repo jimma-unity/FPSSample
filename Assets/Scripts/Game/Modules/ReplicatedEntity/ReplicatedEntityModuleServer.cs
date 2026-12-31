@@ -114,9 +114,8 @@ public class ReplicatedEntityModuleServer
         // TODO (petera) remove this
         for (var i = 0; i < m_world.SceneEntities.Count; i++)
         {
-            var gameObjectEntity = m_world.SceneEntities[i].GetComponent<GameObjectEntity>();
             var repEntityData = m_world.GetEntityManager()
-                .GetComponentData<ReplicatedEntityData>(gameObjectEntity.Entity);
+                .GetComponentData<ReplicatedEntityData>(m_world.SceneEntities[i]);
             GameDebug.Assert(repEntityData.id == i, "Scene entities must be have the first network ids!");
         }
 

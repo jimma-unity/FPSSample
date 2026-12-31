@@ -48,6 +48,13 @@ namespace Unity.Entities
         }
         Entity m_Entity;
 
+        // Creates the entity again if its world has been replaced
+        public void EnsureEntity()
+        {
+            if (enabled && gameObject.activeInHierarchy)
+                ReInitializeEntityManagerAndEntityIfNecessary();
+        }
+
         void ReInitializeEntityManagerAndEntityIfNecessary()
         {
             // in case e.g., on a prefab that was open for edit when domain was unloaded

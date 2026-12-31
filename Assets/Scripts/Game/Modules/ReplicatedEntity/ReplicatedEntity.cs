@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
@@ -47,8 +48,32 @@ public struct ReplicatedEntityData : IComponentData, IReplicatedComponent
 
 
 
+// Identifies a replicated entity that was placed in a scene. Server and client number these entities in this order,
+// so both give them the same network id. Same order as ByteArrayComp.
+public struct SceneNetID : IComponentData, IComparable<SceneNetID>
+{
+    public const int Length = 16;
+
+    public ulong high;
+    public ulong low;
+
+    public SceneNetID(byte[] netID)
+    {
+        high = BinaryPrimitives.ReadUInt64BigEndian(netID.AsSpan(0, 8));
+        low = BinaryPrimitives.ReadUInt64BigEndian(netID.AsSpan(8, 8));
+    }
+
+    public int CompareTo(SceneNetID other)
+    {
+        // Highest first
+        return high != other.high ? other.high.CompareTo(high) : other.low.CompareTo(low);
+    }
+}
+
+
+// In an entity SubScene this is authoring only and gets baked. Anywhere else, and on prefabs that are spawned at runtime,
+// the GameObject also needs a GameObjectEntity.
 [ExecuteAlways, DisallowMultipleComponent]
-[RequireComponent(typeof(GameObjectEntity))]
 public class ReplicatedEntity : MonoBehaviour, IEntitySetup
 {
     // Saved on the prefabs, so keep the name
@@ -62,6 +87,24 @@ public class ReplicatedEntity : MonoBehaviour, IEntitySetup
     {
         // id and predictingPlayerId start at -1
         entityManager.AddComponentData(entity, new ReplicatedEntityData(m_SerializedData.assetGuid));
+
+        if (HasNetID)
+            entityManager.AddComponentData(entity, new SceneNetID(netID));
+    }
+
+    // Only objects placed in a scene have one
+    bool HasNetID { get { return netID != null && netID.Length == SceneNetID.Length; } }
+
+    class Baker : Baker<ReplicatedEntity>
+    {
+        public override void Bake(ReplicatedEntity authoring)
+        {
+            var entity = GetEntity(TransformUsageFlags.None);
+            AddComponent(entity, new ReplicatedEntityData(authoring.AssetGuid));
+
+            if (authoring.HasNetID)
+                AddComponent(entity, new SceneNetID(authoring.netID));
+        }
     }
 
 #if UNITY_EDITOR

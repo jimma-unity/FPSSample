@@ -40,11 +40,7 @@ public class ReplicatedEntityModuleClient : ISnapshotConsumer
         // If this is a replicated entity from the scene it only needs to be registered (not instantiated)
         if(id < m_world.SceneEntities.Count)
         {
-            var e = m_world.SceneEntities[id];
-            var gameObjectEntity = e.gameObject.GetComponent<GameObjectEntity>();
-            GameDebug.Assert(gameObjectEntity != null,"Replicated entity " + e.name + " has no GameObjectEntity component");
-
-            m_entityCollection.Register(m_world.GetEntityManager(), id, gameObjectEntity.Entity);
+            m_entityCollection.Register(m_world.GetEntityManager(), id, m_world.SceneEntities[id]);
             return;
         }
         

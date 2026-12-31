@@ -134,19 +134,36 @@ public class GameWorld
 
     public void RegisterSceneEntities()
     {
-        // Replicated entities are sorted by their netID and numbered accordingly
-        var sceneEntities = new List<ReplicatedEntity>(Object.FindObjectsOfType<ReplicatedEntity>());
-        sceneEntities.Sort((a, b) => ByteArrayComp.instance.Compare(a.netID, b.netID));
+        // Scenes that stay open while the ECS world is replaced (preview without a level) have lost their entities
+        foreach (var gameObjectEntity in Object.FindObjectsByType<GameObjectEntity>(FindObjectsSortMode.None))
+            gameObjectEntity.EnsureEntity();
+
+        // Replicated entities are sorted by their netID and numbered accordingly. They come from GameObjects in the
+        // scenes or are baked in SubScenes
+        var query = m_EntityManager.CreateEntityQuery(typeof(ReplicatedEntityData), typeof(SceneNetID));
+        var entities = query.ToEntityArray(Allocator.Temp);
+        var netIDs = query.ToComponentDataArray<SceneNetID>(Allocator.Temp);
+        query.Dispose();
+
+        var sceneEntities = new List<(SceneNetID netID, Entity entity)>(entities.Length);
+        for (int i = 0; i < entities.Length; i++)
+            sceneEntities.Add((netIDs[i], entities[i]));
+        sceneEntities.Sort((a, b) => a.netID.CompareTo(b.netID));
+
         for (int i = 0; i < sceneEntities.Count; i++)
         {
-            var gameObjectEntity = sceneEntities[i].GetComponent<GameObjectEntity>();
+            var entity = sceneEntities[i].entity;
+            GameDebug.Assert(i == 0 || sceneEntities[i].netID.CompareTo(sceneEntities[i - 1].netID) != 0, "Two scene entities have the same netID");
 
-            var replicatedEntityData = gameObjectEntity.EntityManager.GetComponentData<ReplicatedEntityData>(gameObjectEntity.Entity);
+            var replicatedEntityData = m_EntityManager.GetComponentData<ReplicatedEntityData>(entity);
             replicatedEntityData.id = i;
-            gameObjectEntity.EntityManager.SetComponentData(gameObjectEntity.Entity,replicatedEntityData);
-            m_gameObjects[gameObjectEntity.Entity] = gameObjectEntity.gameObject;
+            m_EntityManager.SetComponentData(entity, replicatedEntityData);
+            m_sceneEntities.Add(entity);
+
+            // Baked entities have no GameObject
+            if (m_EntityManager.HasComponent<ManagedRef<ReplicatedEntity>>(entity))
+                m_gameObjects[entity] = m_EntityManager.GetComponentData<ManagedRef<ReplicatedEntity>>(entity).Value.Value.gameObject;
         }
-        m_sceneEntities.AddRange(sceneEntities);
     }
     
     public EntityManager GetEntityManager()    
@@ -203,7 +220,7 @@ public class GameWorld
 
     ////////////////////////////////////////////////////////////////////////////////
 
-    public List<ReplicatedEntity> SceneEntities { get { return m_sceneEntities; } }
+    public List<Entity> SceneEntities { get { return m_sceneEntities; } }
 
     public void RequestDespawn(GameObject entity)
     {
@@ -348,7 +365,7 @@ public class GameWorld
     // GameObjects of spawned and scene entities, so that despawning an entity can remove both. An object that is disabled
     // and enabled again gets a new entity, which is not in here (e.g. pooled client projectiles, which are never despawned)
     Dictionary<Entity, GameObject> m_gameObjects = new Dictionary<Entity, GameObject>();
-    List<ReplicatedEntity> m_sceneEntities = new List<ReplicatedEntity>();
+    List<Entity> m_sceneEntities = new List<Entity>();
     List<GameObject> m_DespawnRequests = new List<GameObject>(32);
     List<Entity> m_DespawnEntityRequests = new List<Entity>(32);
 
