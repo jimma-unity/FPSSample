@@ -111,6 +111,7 @@ This is hard-coded. There is no setting that makes the Play button start a serve
 Setting | Effect
 --- | ---
 __Mode__ | `Singleplayer` gives one `+preview <level>` entry. `Multiplayer` gives one `+serve <level>` entry plus __Clients__ × `+client 127.0.0.1`
+__Game mode__ | `Assault` or `Deathmatch`. Adds `+game.modename <mode>` to the server's arguments; clients follow the server. Not used by `Singleplayer`
 __Use Editor as__ | Which entry runs inside the Editor; the others are launched as standalone builds. `Server` runs the server in the Editor. `Client` runs the first client in the Editor. `Unused` runs everything standalone. `Mixed` currently behaves like `Server`, because only one entry may run in the Editor and the server comes first
 __Clients__ | Number of standalone client builds to launch. Use 0 for just the server. Clients need a built player and bundles (see above)
 __Headless server__ | Adds `-batchmode -nographics` to the server's arguments
@@ -122,7 +123,7 @@ So for a server in the Editor: Mode `Multiplayer`, __Use Editor as__ `Server`, t
 **Levels with an entity SubScene** (`<level>_Entities.unity`, so far `testlevel`, `level_00` and `level_01`). The baked data is part of the player, not the level bundle. After editing a SubScene, rebuild the player (__Build game__) for standalone builds; the Editor always bakes the current version. After editing the level scene itself, rebuild its bundle as above. Keep the SubScene GameObject's name the same as its scene file, otherwise it won't load from a bundle in the Editor.
 
 How Quick Start gets its arguments into the Editor: __Start__ calls `EditorLevelManager.StartGameInEditor(args)`.
-- If the Editor is already playing, the arguments go straight to the console.
+- If the Editor is already playing, the arguments go straight to the console. A server that already runs in the Editor keeps running and keeps its port, so press __Stop All__ before you start a server with other settings.
 - Otherwise, the arguments are saved in PlayerPrefs (`CustomStartupCommandCount`, `CustomStartupCommand<n>`) and Play mode is entered. `OnPlayModeStateChanged` then sees the saved commands and runs them instead of the default Play-button behaviour. It loads the bootstrapper scene (build index 0) first if no `Game` exists.
 
 Tools that need a specific mode can use the same entry point. The GC profiling CLI command (`gc_profile_start --mode serve|preview`) does this.

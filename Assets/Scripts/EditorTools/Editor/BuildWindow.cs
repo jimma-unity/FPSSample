@@ -16,6 +16,13 @@ public class BuildWindow : EditorWindow
         Multiplayer,
     }
 
+    // The names, in lower case, are the values of game.modename (see GameModeSystemServer)
+    enum QuickstartGameMode
+    {
+        Assault,
+        Deathmatch,
+    }
+
     enum GameLoopMode
     {
         Serve,
@@ -36,6 +43,7 @@ public class BuildWindow : EditorWindow
     class QuickstartData
     {
         public QuickstartMode mode = QuickstartMode.Multiplayer;
+        public QuickstartGameMode gameMode = QuickstartGameMode.Assault;
         public int levelIndex = 0;
         public EditorRole editorRole;
         public int clientCount = 1;
@@ -56,14 +64,14 @@ public class BuildWindow : EditorWindow
         //        public Vector2 windowPos;
         //        public bool useWindowPos;
 
-        public string GetArguments(string levelname, string defaultArguments)
+        public string GetArguments(string levelname, QuickstartGameMode gameMode, string defaultArguments)
         {
             var arguments = "";
 
             switch (gameLoopMode)
             {
                 case GameLoopMode.Serve:
-                    arguments += " +serve " + levelname;
+                    arguments += " +game.modename " + gameMode.ToString().ToLowerInvariant() + " +serve " + levelname;
                     break;
                 case GameLoopMode.Client:
                     arguments += " +client 127.0.0.1 ";
@@ -456,7 +464,7 @@ public class BuildWindow : EditorWindow
             {
                 for (var i = 0; i < entryCount; i++)
                 {
-                    StartEntry(quickstartData.entries[i], levelInfo.name, quickstartData.defaultArguments);
+                    StartEntry(quickstartData.entries[i], levelInfo.name, quickstartData.gameMode, quickstartData.defaultArguments);
                 }
             }
             GUI.backgroundColor = defaultGUIBackgrounColor;
@@ -478,7 +486,9 @@ public class BuildWindow : EditorWindow
         var levelNames = m_LevelInfos.Select(item => item.name).ToArray();
         quickstartData.levelIndex = EditorGUILayout.Popup("Level", quickstartData.levelIndex, levelNames);
 
+        // Singleplayer runs the preview, which has its own game mode
         GUI.enabled = quickstartData.mode != QuickstartMode.Singleplayer;
+        quickstartData.gameMode = (QuickstartGameMode)EditorGUILayout.EnumPopup("Game mode", quickstartData.gameMode);
         quickstartData.clientCount = EditorGUILayout.IntField("Clients", quickstartData.clientCount);
         quickstartData.headlessServer = EditorGUILayout.Toggle("Headless server", quickstartData.headlessServer);
         GUI.enabled = true;
@@ -524,7 +534,7 @@ public class BuildWindow : EditorWindow
 
                     GUILayout.Label(entry.runInEditor ? "Editor" : "S.Alone", GUILayout.Width(50));
 
-                    EditorGUILayout.SelectableLabel(entry.GetArguments(levelInfo.name, quickstartData.defaultArguments), EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+                    EditorGUILayout.SelectableLabel(entry.GetArguments(levelInfo.name, quickstartData.gameMode, quickstartData.defaultArguments), EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
                 }
                 GUILayout.EndHorizontal();
             }
@@ -542,9 +552,9 @@ public class BuildWindow : EditorWindow
         Profiler.EndSample();
     }
 
-    static void StartEntry(QuickstartEntry entry, string levelname, string defaultArguments)
+    static void StartEntry(QuickstartEntry entry, string levelname, QuickstartGameMode gameMode, string defaultArguments)
     {
-        var args = entry.GetArguments(levelname, defaultArguments);
+        var args = entry.GetArguments(levelname, gameMode, defaultArguments);
         if (entry.runInEditor)
             EditorLevelManager.StartGameInEditor(args);
         else
