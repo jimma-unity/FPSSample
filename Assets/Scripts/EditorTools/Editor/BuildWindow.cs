@@ -320,15 +320,18 @@ public class BuildWindow : EditorWindow
         var buildTarget = EditorUserBuildSettings.activeBuildTarget;    // BuildTarget.StandaloneWindows64
         if (buildBundledLevels || buildBundledAssets)
         {
-            BuildTools.BuildBundles(GetBundlePath(buildTarget), buildTarget, buildBundledAssets, buildBundledLevels, s_ForceBuildBundles, buildOnlyLevels);
-            if (buildTarget == BuildTarget.PS4)
+            // Building clears the layout groups of the window that is being drawn, so wait until that is done
+            EditorApplication.delayCall += () =>
             {
-                // Copy the asset bundles into the PS4 game folder too
-                var bundlePathSrc = GetBundlePath(buildTarget) + "/" + SimpleBundleManager.assetBundleFolder;
-                var bundlePathDst = GetBuildPath(buildTarget) + "/" + GetBuildExeName(buildTarget) + "/Media/StreamingAssets/" + SimpleBundleManager.assetBundleFolder;
-                BuildTools.CopyDirectory(bundlePathSrc, bundlePathDst);
-            }
-            GUIUtility.ExitGUI();
+                BuildTools.BuildBundles(GetBundlePath(buildTarget), buildTarget, buildBundledAssets, buildBundledLevels, s_ForceBuildBundles, buildOnlyLevels);
+                if (buildTarget == BuildTarget.PS4)
+                {
+                    // Copy the asset bundles into the PS4 game folder too
+                    var bundlePathSrc = GetBundlePath(buildTarget) + "/" + SimpleBundleManager.assetBundleFolder;
+                    var bundlePathDst = GetBuildPath(buildTarget) + "/" + GetBuildExeName(buildTarget) + "/Media/StreamingAssets/" + SimpleBundleManager.assetBundleFolder;
+                    BuildTools.CopyDirectory(bundlePathSrc, bundlePathDst);
+                }
+            };
         }
 
         GUILayout.Space(10.0f);
@@ -377,11 +380,16 @@ public class BuildWindow : EditorWindow
 
             var buildPath = GetBuildPath(buildTarget);
             var exeName = GetBuildExeName(buildTarget);
-            BuildTools.BuildGame(buildPath, exeName, buildTarget, buildOptions, "AutoBuild", m_IL2CPP);
+            var il2cpp = m_IL2CPP;
 
-            if (action == BuildAction.BuildAndRun)
-                RunBuild("");
-            GUIUtility.ExitGUI(); // prevent warnings from gui about unmatched layouts
+            // As above, wait until the window has been drawn
+            EditorApplication.delayCall += () =>
+            {
+                BuildTools.BuildGame(buildPath, exeName, buildTarget, buildOptions, "AutoBuild", il2cpp);
+
+                if (action == BuildAction.BuildAndRun)
+                    RunBuild("");
+            };
         }
         if (GUILayout.Button("Run"))
         {
