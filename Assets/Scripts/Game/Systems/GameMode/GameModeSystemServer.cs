@@ -44,8 +44,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
     public static ConfigVar modeName;
 
     public EntityQuery playersComponentGroup;
-    EntityQuery m_SpawnPointComponentGroup;
-    EntityQuery m_BakedSpawnPointGroup;
+    EntityQuery m_SpawnPointGroup;
     EntityQuery m_PlayersComponentGroup;
 
     public readonly ChatSystemServer chatSystem;
@@ -115,8 +114,7 @@ public partial class GameModeSystemServer : BaseComponentSystem
     {
         base.OnCreate();
         playersComponentGroup = GetEntityQuery(typeof(PlayerStateData));
-        m_SpawnPointComponentGroup = GetEntityQuery(typeof(SpawnPoint));
-        m_BakedSpawnPointGroup = GetEntityQuery(ComponentType.ReadOnly<SpawnPointData>());
+        m_SpawnPointGroup = GetEntityQuery(ComponentType.ReadOnly<SpawnPointData>());
         m_PlayersComponentGroup = GetEntityQuery(typeof(PlayerStateData), typeof(PlayerCharacterControl));
     }
 
@@ -398,18 +396,9 @@ public partial class GameModeSystemServer : BaseComponentSystem
     {
         // Make list of spawnpoints for team 
         var teamSpawns = new List<Pose>();
-        var spawnPoints = m_SpawnPointComponentGroup.ToComponentArray<SpawnPoint>();
-        for (var i = 0; i < spawnPoints.Length; i++)
+        using (var spawnPoints = m_SpawnPointGroup.ToComponentDataArray<SpawnPointData>(Allocator.Temp))
         {
-            var spawnPoint = spawnPoints[i];
-            if (spawnPoint.teamIndex == teamIndex)
-                teamSpawns.Add(new Pose(spawnPoint.transform.position, spawnPoint.transform.rotation));
-        }
-
-        // Levels that have been moved to a SubScene have baked spawnpoints instead
-        using (var bakedSpawnPoints = m_BakedSpawnPointGroup.ToComponentDataArray<SpawnPointData>(Allocator.Temp))
-        {
-            foreach (var spawnPoint in bakedSpawnPoints)
+            foreach (var spawnPoint in spawnPoints)
             {
                 if (spawnPoint.teamIndex == teamIndex)
                     teamSpawns.Add(new Pose(spawnPoint.position, spawnPoint.rotation));

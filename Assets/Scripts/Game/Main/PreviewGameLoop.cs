@@ -102,24 +102,12 @@ public partial class PreviewGameMode : BaseComponentSystem
     void FindSpawnTransform(int teamIndex)
     {
         // Find random spawnpoint that matches teamIndex
-        var spawnpoints = Object.FindObjectsOfType<SpawnPoint>();
-        var offset = UnityEngine.Random.Range(0, spawnpoints.Length);
-        for (var i = 0; i < spawnpoints.Length; ++i)
+        using (var spawnPoints = m_SpawnPointGroup.ToComponentDataArray<SpawnPointData>(Allocator.Temp))
         {
-            var sp = spawnpoints[(i + offset) % spawnpoints.Length];
-            if (sp.teamIndex != teamIndex) continue;
-            m_SpawnPos = sp.transform.position;
-            m_SpawnRot = sp.transform.rotation;
-            return;
-        }
-
-        // Levels that have been moved to a SubScene have baked spawnpoints instead
-        using (var bakedSpawnPoints = m_BakedSpawnPointGroup.ToComponentDataArray<SpawnPointData>(Allocator.Temp))
-        {
-            offset = UnityEngine.Random.Range(0, bakedSpawnPoints.Length);
-            for (var i = 0; i < bakedSpawnPoints.Length; ++i)
+            var offset = UnityEngine.Random.Range(0, spawnPoints.Length);
+            for (var i = 0; i < spawnPoints.Length; ++i)
             {
-                var sp = bakedSpawnPoints[(i + offset) % bakedSpawnPoints.Length];
+                var sp = spawnPoints[(i + offset) % spawnPoints.Length];
                 if (sp.teamIndex != teamIndex) continue;
                 m_SpawnPos = sp.position;
                 m_SpawnRot = sp.rotation;
@@ -131,10 +119,10 @@ public partial class PreviewGameMode : BaseComponentSystem
     protected override void OnCreate()
     {
         base.OnCreate();
-        m_BakedSpawnPointGroup = GetEntityQuery(ComponentType.ReadOnly<SpawnPointData>());
+        m_SpawnPointGroup = GetEntityQuery(ComponentType.ReadOnly<SpawnPointData>());
     }
 
-    EntityQuery m_BakedSpawnPointGroup;
+    EntityQuery m_SpawnPointGroup;
     
     Entity m_Player;    // Has PlayerStateData
     Vector3 m_SpawnPos;

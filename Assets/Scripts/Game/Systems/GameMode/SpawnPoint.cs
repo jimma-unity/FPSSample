@@ -2,6 +2,7 @@
 using Unity.Mathematics;
 using UnityEngine;
 
+// Authoring only. Has to be placed in an entity SubScene, where it gets baked. Anywhere else it has no effect
 [ServerOnlyComponent]
 public class SpawnPoint : MonoBehaviour
 {
@@ -30,7 +31,7 @@ public class SpawnPoint : MonoBehaviour
     }
 }
 
-// Baked version of SpawnPoint, for spawn points that are placed in an entity SubScene
+// Baked version of SpawnPoint
 public struct SpawnPointData : IComponentData
 {
     public int teamIndex;
