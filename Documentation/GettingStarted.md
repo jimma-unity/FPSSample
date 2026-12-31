@@ -152,7 +152,7 @@ Command | Function
 `exec <file>` | Executes the commands in file as if they were typed on console
 `respawn` | Force a respawn
 `thirdperson` | Toggle thirdperson view (for debugging)
-`runatserver <command>` | Executes the command on the server's console
+`runatserver <command>` | Executes the command on the server's console, e.g. `runatserver quit` to shut the server down, or `runatserver load level_01`. Any connected client can do this, there's no access check
 `vars` | Show all vars
 
 There are many more variables than commands. Here are a some of the most commonly used

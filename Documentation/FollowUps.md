@@ -119,6 +119,8 @@ Rendering is ~70%+ of the frame on Apple silicon and GPU-bound. Starting points 
 
 ## Networking
 
+- **Any connected client can run any console command on the server** with `runatserver`, including `quit`. `ServerGameLoop.HandleClientCommand` passes everything it doesn't know on to the server's console without checking who sent it (there is a TODO). Fine for local testing, but it needs an access check, or a list of allowed commands, before anyone runs a public server.
+- **Windows clients that exit the game probably stay on the server for 30 s** (`server.disconnecttimeout`). `Game.OnApplicationQuit` kills the process there before `ShutdownGameLoops`, so the server is never told; a Windows server that quits can't tell its clients either. Fixed for the other platforms on 2026-12-31. Shutting the game loops down before the kill should do it, but find out why the kill is there first. Found by reading the code, needs a Windows machine to test.
 - **Snapshots that arrive out of order are still processed** (`NetworkClient.ReadSnapshot`, see its TODOs). A late snapshot can bring back an entity that a newer one already despawned. Found by reading the code while fixing the "Unable to find baseline" assert (2026-12-29); not reproduced. Simply dropping late snapshots isn't enough, because they have already been acked and the server may use them as a baseline.
 
 ## Repo hygiene

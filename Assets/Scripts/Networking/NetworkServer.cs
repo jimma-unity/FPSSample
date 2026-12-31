@@ -114,6 +114,14 @@ unsafe public class NetworkServer
         if (m_Prediction == null)
             return;
 
+        // Tell the clients, otherwise they wait until their connection times out
+        foreach (var pair in m_Connections)
+        {
+            m_Transport.Disconnect(pair.Key);
+            pair.Value.Shutdown();
+        }
+        m_Connections.Clear();
+
         UnsafeUtility.Free(m_Prediction, Unity.Collections.Allocator.Persistent);
         m_Prediction = null;
         for (int i = 0; i < m_Snapshots.Length; ++i)

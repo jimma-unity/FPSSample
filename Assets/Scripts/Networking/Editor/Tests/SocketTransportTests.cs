@@ -182,6 +182,43 @@ namespace TransportTests
             PumpUntil(() => server.Count(TransportEvent.Type.Disconnect) == 1, "server to see the disconnect");
         }
 
+        class NullCallbacks : INetworkCallbacks
+        {
+            public void OnConnect(int clientId) { }
+            public void OnDisconnect(int clientId) { }
+            public void OnEvent(int clientId, NetworkEvent info) { }
+        }
+
+        // The same shutdown as in ServerGameLoop
+        [Test]
+        public void NetworkServerShutdown_ClientsSeeDisconnect()
+        {
+            var clientA = Create();
+            var clientB = Create();
+            var serverTransport = new SocketTransport(52110);
+            var server = new NetworkServer(serverTransport);
+            var callbacks = new NullCallbacks();
+            try
+            {
+                clientA.transport.Connect("127.0.0.1", 52110);
+                clientB.transport.Connect("127.0.0.1", 52110);
+                PumpUntil(() =>
+                {
+                    server.Update(callbacks);
+                    return clientA.Count(TransportEvent.Type.Connect) == 1 && clientB.Count(TransportEvent.Type.Connect) == 1
+                        && server.GetConnections().Count == 2;
+                }, "both connects");
+            }
+            finally
+            {
+                server.Shutdown();
+                serverTransport.Shutdown();
+            }
+
+            PumpUntil(() => clientA.Count(TransportEvent.Type.Disconnect) == 1 && clientB.Count(TransportEvent.Type.Disconnect) == 1,
+                "both clients to see the disconnect");
+        }
+
         [Test]
         public void ServerFull_RefusesExtraConnection()
         {
