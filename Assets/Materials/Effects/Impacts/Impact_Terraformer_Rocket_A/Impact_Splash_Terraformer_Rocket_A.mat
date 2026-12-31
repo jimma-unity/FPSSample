@@ -291,9 +291,8 @@ Material:
     m_Colors:
     - _BaseColor: {r: 0, g: 1, b: 0.76938605, a: 1}
     - _BaseColorMap_MipInfo: {r: 0, g: 0, b: 0, a: 0}
-    - _Color: {r: 0, g: 1, b: 0.76938605, a: 1}
-    - _DiffusionProfileAsset: {r: -0.49405164, g: 2.107204e+22, b: -1.0329044e-25,
-        a: -6.3326976e+37}
+    - _Color: {r: 0, g: 1, b: 0.769386, a: 1}
+    - _DiffusionProfileAsset: {r: -0.49405164, g: 2.107204e+22, b: -1.0329044e-25, a: -6.3326976e+37}
     - _DoubleSidedConstants: {r: 1, g: 1, b: -1, a: 0}
     - _EmissionColor: {r: 1, g: 1, b: 1, a: 1}
     - _EmissiveColor: {r: 55.215687, g: 95.87451, b: 88.84706, a: 1}
