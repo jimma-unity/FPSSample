@@ -84,7 +84,7 @@ public partial class UpdateCharacterUI : BaseComponentSystem
                     var character =
                         EntityManager.GetComponentObject<Character>(characterEntity);
 
-                    var charPresentation = character.presentation;
+                    var charPresentation = EntityManager.GetComponentData<CharacterData>(characterEntity).presentation;
                     
                     if (EntityManager.HasComponent<CharacterUISetup>(charPresentation))
                     {

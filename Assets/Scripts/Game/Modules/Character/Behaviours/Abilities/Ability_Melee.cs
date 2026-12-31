@@ -199,7 +199,7 @@ partial class Melee_Update : BaseComponentSystem
                         var phaseDuration = time.DurationSinceTick(predictedState.phaseStartTick);
                         if (phaseDuration >= settings.impactTime)
                         {
-                            var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+                            var character = EntityManager.GetComponentData<CharacterData>(charAbility.character);
                             var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
                             var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
                             var viewDir = command.lookDir;

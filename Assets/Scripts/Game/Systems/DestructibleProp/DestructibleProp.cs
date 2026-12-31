@@ -93,7 +93,7 @@ public partial class UpdateDestructableProps : BaseComponentSystem
 					var collisionMask = ~0;
 					if (instigator != Entity.Null && EntityManager.HasComponent<Character>(instigator))
 					{
-						var character = EntityManager.GetComponentObject<Character>(instigator);
+						var character = EntityManager.GetComponentData<CharacterData>(instigator);
 						collisionMask = ~(1 << character.teamId);
 					}
 

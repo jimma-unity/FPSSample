@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 
@@ -8,24 +7,13 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class Character : MonoBehaviour, IEntitySetup
 {
-    [NonSerialized] public float eyeHeight = 1.8f;
-    [NonSerialized] public FixedString64Bytes characterName;
-    [NonSerialized] public HeroTypeAsset heroTypeData;
-    [NonSerialized] public Entity presentation;    // Main char presentation used updating animation state 
     [NonSerialized] public List<CharacterPresentationSetup> presentations = new List<CharacterPresentationSetup>();
-    
-    [NonSerialized] public Vector3 m_TeleportToPosition;    
-    [NonSerialized] public Quaternion m_TeleportToRotation;
-    [NonSerialized] public bool m_TeleportPending;
-  
-    [NonSerialized] public int teamId = -1;       
-
-    [NonSerialized] public float altitude; 
-    [NonSerialized] public Collider groundCollider; 
-    [NonSerialized] public Vector3 groundNormal;
     
     public void SetupEntity(EntityManager entityManager, Entity entity)
     {
+        entityManager.AddComponentData(entity, new CharacterData { teamId = -1, eyeHeight = 1.8f });
+        entityManager.AddComponentData(entity, new CharacterGroundData());
+        entityManager.AddComponentData(entity, new CharacterTeleportData());
         entityManager.AddComponentData(entity, new CharacterPredictedData());
         entityManager.AddComponentData(entity, new CharacterReplicatedData());
         entityManager.AddComponentData(entity, new CharacterInterpolatedData());
@@ -35,13 +23,6 @@ public class Character : MonoBehaviour, IEntitySetup
         entityManager.AddComponentData(entity, new UserCommandComponentData());
     }
 
-    public void TeleportTo(Vector3 position, Quaternion rotation)
-    {
-        m_TeleportPending = true;
-        m_TeleportToPosition = position;
-        m_TeleportToRotation = rotation;
-    }
-    
     CharacterPredictedData[] historyBuffer;
     private int historyFirstIndex;
     private int historyCount;

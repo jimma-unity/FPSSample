@@ -19,12 +19,10 @@ public partial class TeleporterSystemServer : BaseComponentSystem
             {
                 if (t.characterInside.owner != Entity.Null && EntityManager.HasComponent<Character>(t.characterInside.owner))
                 {
-                    var character = EntityManager.GetComponentObject<Character>(t.characterInside.owner);
-
                     var dstPos = t.targetTeleporter.GetSpawnPositionWorld();
                     var dstRot = t.targetTeleporter.GetSpawnRotationWorld();
 
-                    character.TeleportTo(dstPos, dstRot);
+                    SystemAPI.SetComponent(t.characterInside.owner, new CharacterTeleportData { pending = true, position = dstPos, rotation = dstRot });
 
                     ref var presentation = ref presentationRW.ValueRW;
                     presentation.effectTick = m_world.worldTime.tick;

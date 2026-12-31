@@ -66,13 +66,11 @@ partial class Movement_Update : BaseComponentSystem
     static float[] movehist_z = new float[100];
     static float lastUsedFrame;
 
-    readonly int m_platformLayer;
     readonly int m_charCollisionALayer;
     readonly int m_charCollisionBLayer;
 
     public Movement_Update(GameWorld world) : base(world)
     {
-        m_platformLayer = LayerMask.NameToLayer("Platform");
         m_charCollisionALayer = LayerMask.NameToLayer("CharCollisionA");
         m_charCollisionBLayer = LayerMask.NameToLayer("CharCollisionB");
     }
@@ -104,7 +102,8 @@ partial class Movement_Update : BaseComponentSystem
 
             var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
             var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-            var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+            var teamId = EntityManager.GetComponentData<CharacterData>(charAbility.character).teamId;
+            var ground = EntityManager.GetComponentData<CharacterGroundData>(charAbility.character);
 
             var newPhase = CharacterPredictedData.LocoState.MaxValue;
 
@@ -194,13 +193,11 @@ partial class Movement_Update : BaseComponentSystem
 
             // Simple adjust of height while on platform
             if (predictedState.locoState == CharacterPredictedData.LocoState.Stand &&
-                character.groundCollider != null &&
-                character.groundCollider.gameObject.layer == m_platformLayer)
+                ground.onPlatform)
             {
-                if (character.altitude < moveQuery.settings.skinWidth - 0.01f)
+                if (ground.altitude < moveQuery.settings.skinWidth - 0.01f)
                 {
-                    var platform = character.groundCollider;
-                    var posY = platform.transform.position.y + moveQuery.settings.skinWidth;
+                    var posY = ground.platformHeight + moveQuery.settings.skinWidth;
                     predictedState.position.y = posY;
                 }
             }
@@ -210,7 +207,7 @@ partial class Movement_Update : BaseComponentSystem
             CalculateMovement(ref time, ref predictedState, ref command, ref deltaPos);
 
             // Setup movement query
-            moveQuery.collisionLayer = character.teamId == 0 ? m_charCollisionALayer : m_charCollisionBLayer;
+            moveQuery.collisionLayer = teamId == 0 ? m_charCollisionALayer : m_charCollisionBLayer;
             moveQuery.moveQueryStart = predictedState.position;
             moveQuery.moveQueryEnd = moveQuery.moveQueryStart + (float3)deltaPos;
 

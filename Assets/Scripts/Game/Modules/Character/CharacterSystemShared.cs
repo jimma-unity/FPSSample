@@ -46,7 +46,6 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
             
             var heroTypeRegistry = m_resourceManager.GetResourceRegistry<HeroTypeRegistry>();
             var heroTypeAsset = heroTypeRegistry.entries[characterRepAll.heroTypeIndex];
-            character.heroTypeData = heroTypeAsset;
         
             var characterTypeAsset = heroTypeAsset.character;
             
@@ -55,8 +54,6 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
             var charPrefab = m_resourceManager.GetSingleAssetResource(charPrefabGUID) as GameObject;
             var presentationGOE = m_world.Spawn<GameObjectEntity>(charPrefab);
             var charPresentationEntity = presentationGOE.Entity;
-
-            character.presentation = charPresentationEntity;
 
             var charPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(charPresentationEntity);
             charPresentation.character = charEntity;
@@ -88,7 +85,11 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
             }
             
             
-            character.eyeHeight = heroTypeAsset.eyeHeight;
+            var characterData = EntityManager.GetComponentData<CharacterData>(charEntity);
+            characterData.heroType = heroTypeAsset;
+            characterData.eyeHeight = heroTypeAsset.eyeHeight;
+            characterData.presentation = charPresentationEntity;
+            EntityManager.SetComponentData(charEntity, characterData);
 
             
             // Setup abilities
@@ -172,26 +173,21 @@ public partial class UpdateTeleportation : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (predictedStateRW, userCommandRW, entity) in
-                 SystemAPI.Query<RefRW<CharacterPredictedData>, RefRW<UserCommandComponentData>>()
-                     .WithAll<Character>()
-                     .WithNone<DespawningEntity>()
-                     .WithEntityAccess())
+        foreach (var (predictedStateRW, userCommandRW, teleportRW) in
+                 SystemAPI.Query<RefRW<CharacterPredictedData>, RefRW<UserCommandComponentData>, RefRW<CharacterTeleportData>>()
+                     .WithNone<DespawningEntity>())
         {
-            var character = EntityManager.GetComponentObject<Character>(entity);
-
-            if (character.m_TeleportPending)
+            if (teleportRW.ValueRO.pending)
             {
-                character.m_TeleportPending = false;
+                teleportRW.ValueRW.pending = false;
+                var rotation = (Quaternion)teleportRW.ValueRO.rotation;
 
                 ref var predictedState = ref predictedStateRW.ValueRW;
-                predictedState.position = character.m_TeleportToPosition;
-                predictedState.velocity = character.m_TeleportToRotation * Vector3.forward * predictedState.velocity.magnitude;
-
-//                character.transform.position = character.m_TeleportToPosition;
+                predictedState.position = teleportRW.ValueRO.position;
+                predictedState.velocity = rotation * Vector3.forward * predictedState.velocity.magnitude;
 
                 ref var userCommandComponent = ref userCommandRW.ValueRW;
-                userCommandComponent.ResetCommand(m_world.worldTime.tick, character.m_TeleportToRotation.eulerAngles.y, 90);
+                userCommandComponent.ResetCommand(m_world.worldTime.tick, rotation.eulerAngles.y, 90);
             }
         }
     }
@@ -256,8 +252,8 @@ public partial class UpdateCharPresentationState : BaseComponentSystem
 
             // TODO (mogensh) perhaps we should not call presentation, but make system that updates presentation (and reads anim state)
             // Update presentationstate animstatecontroller
-            var character = EntityManager.GetComponentObject<Character>(entity);
-            var animStateCtrl = EntityManager.GetComponentObject<AnimStateController>(character.presentation);
+            var presentation = SystemAPI.GetComponent<CharacterData>(entity).presentation;
+            var animStateCtrl = EntityManager.GetComponentObject<AnimStateController>(presentation);
             animStateCtrl.UpdatePresentationState(m_world.worldTime, deltaTime);
 
             if (charPredictedState.locoState == CharacterPredictedData.LocoState.GroundMove)
@@ -321,12 +317,15 @@ public partial class GroundTest : BaseComponentSystem
 
         for (var i = 0; i < m_entityBuffer.Count; i++)
         {
-            var character = EntityManager.GetComponentObject<Character>(m_entityBuffer[i]);
-            character.groundCollider = rayResults[i].collider;
-            character.altitude = character.groundCollider != null ? rayResults[i].distance - startOffset : distance - startOffset;
-
-            if (character.groundCollider != null)
-                character.groundNormal = rayResults[i].normal;
+            var groundCollider = rayResults[i].collider;
+            var hasGround = groundCollider != null;
+            var onPlatform = hasGround && groundCollider.gameObject.layer == m_platformLayer;
+            EntityManager.SetComponentData(m_entityBuffer[i], new CharacterGroundData
+            {
+                altitude = (hasGround ? rayResults[i].distance : distance) - startOffset,
+                onPlatform = onPlatform,
+                platformHeight = onPlatform ? groundCollider.transform.position.y : 0
+            });
         }
 
         rayCommands.Dispose();

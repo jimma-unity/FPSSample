@@ -96,9 +96,8 @@ public partial class HandleCharacterSpawnRequests : BaseComponentSystem
             {
                 var request = spawnRequests[i];
                 var playerState = EntityManager.GetComponentData<PlayerStateData>(request.playerEntity);
-                var character = SpawnCharacter(m_world, playerState, request.position, request.rotation,
+                playerState.controlledEntity = SpawnCharacter(m_world, playerState, request.position, request.rotation,
                     request.characterType, m_ResourceManager);
-                playerState.controlledEntity = character.gameObject.GetComponent<GameObjectEntity>().Entity;
                 EntityManager.SetComponentData(request.playerEntity, playerState);
             }
 
@@ -110,7 +109,7 @@ public partial class HandleCharacterSpawnRequests : BaseComponentSystem
     }
 
     List<Entity> abilityList = new List<Entity>(16);
-    public Character SpawnCharacter(GameWorld world, in PlayerStateData owner, Vector3 position, Quaternion rotation, 
+    public Entity SpawnCharacter(GameWorld world, in PlayerStateData owner, Vector3 position, Quaternion rotation, 
         int heroIndex, BundledResourceManager resourceSystem)
     {
         var heroTypeRegistry = resourceSystem.GetResourceRegistry<HeroTypeRegistry>();
@@ -122,9 +121,10 @@ public partial class HandleCharacterSpawnRequests : BaseComponentSystem
         var replicatedEntityRegistry = resourceSystem.GetResourceRegistry<ReplicatedEntityRegistry>();
         var charEntity = replicatedEntityRegistry.Create(EntityManager, resourceSystem, m_world, m_settings.character, position, rotation);
 
-        var character = EntityManager.GetComponentObject<Character>(charEntity);
-        character.teamId = 0;
-        character.TeleportTo(position, rotation);
+        var characterData = EntityManager.GetComponentData<CharacterData>(charEntity);
+        characterData.teamId = 0;
+        EntityManager.SetComponentData(charEntity, characterData);
+        EntityManager.SetComponentData(charEntity, new CharacterTeleportData { pending = true, position = position, rotation = rotation });
 
         var charRepAll = EntityManager.GetComponentData<CharacterReplicatedData>(charEntity);
         charRepAll.heroTypeIndex = heroIndex;
@@ -144,7 +144,7 @@ public partial class HandleCharacterSpawnRequests : BaseComponentSystem
         behaviorCtrlRepEntity.predictingPlayerId = owner.playerId;
         EntityManager.SetComponentData(charRepAll.abilityCollection, behaviorCtrlRepEntity);
         
-        return character;
+        return charEntity;
     }
 
     readonly BundledResourceManager m_ResourceManager;
@@ -179,13 +179,12 @@ public partial class HandleCharacterDespawnRequests : BaseComponentSystem
             {
                 var request = requestArray[i];
 
-                var character = EntityManager
-                    .GetComponentObject<Character>(request.characterEntity);
-                GameDebug.Assert(character != null, "Character despawn requst entity is not a character");
+                GameDebug.Assert(EntityManager.HasComponent<CharacterData>(request.characterEntity), "Character despawn requst entity is not a character");
 
-                GameDebug.Log("Despawning character:" + character.name + " tick:" + m_world.worldTime.tick);
+                var characterName = EntityManager.GetComponentData<CharacterData>(request.characterEntity).characterName;
+                GameDebug.Log("Despawning character:" + characterName + " tick:" + m_world.worldTime.tick);
 
-                m_world.RequestDespawn(character.gameObject, ecb);
+                m_world.RequestDespawn(ecb, request.characterEntity);
 
                 var charRepAll = EntityManager.GetComponentData<CharacterReplicatedData>(request.characterEntity);
                 m_world.RequestDespawn(ecb, charRepAll.abilityCollection);

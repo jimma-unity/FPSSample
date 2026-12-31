@@ -155,7 +155,7 @@ partial class ProjectileLauncher_Update : BaseComponentSystem
                     if (abilityCtrl.active == 1)
                     {
                         var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
-                        var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+                        var character = EntityManager.GetComponentData<CharacterData>(charAbility.character);
                         var charPredictedStateRW = SystemAPI.GetComponentRW<CharacterPredictedData>(charAbility.character);
                         ref var charPredictedState = ref charPredictedStateRW.ValueRW;
 

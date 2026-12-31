@@ -31,8 +31,7 @@ public class AnimGraph_InAir : AnimGraphAsset
             m_Owner = owner;
             m_AnimStateOwner = animStateOwner;
             
-            GameDebug.Assert(entityManager.HasComponent<Character>(m_AnimStateOwner),"Owner has no Character component");
-            m_character = entityManager.GetComponentObject<Character>(m_AnimStateOwner);
+            GameDebug.Assert(entityManager.HasComponent<CharacterGroundData>(m_AnimStateOwner),"Owner has no CharacterGroundData component");
 
             m_mainMixer = AnimationMixerPlayable.Create(graph);
     
@@ -89,7 +88,7 @@ public class AnimGraph_InAir : AnimGraphAsset
             animState.rotation = animState.aimYaw;
     
             // Blend in land anticipation when close to ground // TODO only do this test when moving downwards
-            var nearGround = m_character.altitude < m_settings.landAnticStartHeight;
+            var nearGround = m_EntityManager.GetComponentData<CharacterGroundData>(m_AnimStateOwner).altitude < m_settings.landAnticStartHeight;
             var deltaWeight = deltaTime / m_settings.blendDuration;
             animState.landAnticWeight += nearGround ? deltaWeight : -deltaWeight;
             animState.landAnticWeight = Mathf.Clamp(animState.landAnticWeight, 0, 1);
@@ -125,7 +124,6 @@ public class AnimGraph_InAir : AnimGraphAsset
         Entity m_Owner;
         Entity m_AnimStateOwner;
 
-        Character m_character;
         
     
         

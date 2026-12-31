@@ -173,7 +173,7 @@ partial class GrenadeLauncher_Update : BaseComponentSystem
                         var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
                         var charPredictedStateRW = SystemAPI.GetComponentRW<CharacterPredictedData>(charAbility.character);
                         ref var charPredictedState = ref charPredictedStateRW.ValueRW;
-                        var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+                        var character = EntityManager.GetComponentData<CharacterData>(charAbility.character);
 
                         abilityCtrl.behaviorState = AbilityControl.State.Active;
 

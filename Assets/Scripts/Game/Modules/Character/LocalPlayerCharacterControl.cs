@@ -88,10 +88,10 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
                 {
                     GameDebug.Log("Spawning 1P char and items");
 
-                    var character = EntityManager.GetComponentObject<Character>(charClientEntity);
+                    var heroType = EntityManager.GetComponentData<CharacterData>(charClientEntity).heroType.Value;
         
                     // Create 1P character
-                    var char1PGUID = character.heroTypeData.character.prefab1P;
+                    var char1PGUID = heroType.character.prefab1P;
                     var prefab1P = m_ResourceManager.GetSingleAssetResource(char1PGUID) as GameObject;
                     var char1PGOE = m_world.Spawn<GameObjectEntity>(prefab1P);
                     charCtrl.firstPerson.char1P = char1PGOE.Entity;
@@ -103,7 +103,7 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
                     charCtrl.firstPerson.presentations.Add(char1PPresentation);
                     
                     // Create 1P items
-                    foreach (var itemEntry in character.heroTypeData.items)
+                    foreach (var itemEntry in heroType.items)
                     {
                         var item1PGUID = itemEntry.itemType.prefab1P;
                         if (item1PGUID.IsSet())
@@ -168,6 +168,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             GameDebug.Assert(EntityManager.HasComponent<CharacterInterpolatedData>(localPlayer.controlledEntity),"Controlled entity has no animstate");
 
             var character = EntityManager.GetComponentObject<Character>(localPlayer.controlledEntity);
+            var characterData = SystemAPI.GetComponent<CharacterData>(localPlayer.controlledEntity);
             var charPredictedState = SystemAPI.GetComponent<CharacterPredictedData>(localPlayer.controlledEntity);
 
             var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(localPlayer.controlledEntity);
@@ -202,7 +203,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             // Update FOV
             if(characterChanged)
                 cameraSettings.fieldOfView = Game.configFov.FloatValue;
-            var settings = character.heroTypeData.sprintCameraSettings;
+            var settings = characterData.heroType.Value.sprintCameraSettings;
             var targetFOV = animState.sprinting == 1 ? settings.FOVFactor* Game.configFov.FloatValue : Game.configFov.FloatValue;
             var speed = targetFOV > cameraSettings.fieldOfView ? settings.FOVInceraetSpeed : settings.FOVDecreaseSpeed;
             cameraSettings.fieldOfView = Mathf.MoveTowards(cameraSettings.fieldOfView, targetFOV, speed);
@@ -211,7 +212,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             {
                 case CameraProfile.FirstPerson:
                 {
-                    var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
+                    var eyePos = charPredictedState.position + Vector3.up*characterData.eyeHeight;
 
                     // Set camera position and adjust 1P char. As 1P char is scaled down we need to "up-scale" camera
                     // animation to world space. We dont want to upscale cam transform relative to 1PChar so we adjust
@@ -249,7 +250,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
 #endif
 
 
-                    var eyePos = charPredictedState.position + Vector3.up*character.eyeHeight;
+                    var eyePos = charPredictedState.position + Vector3.up*characterData.eyeHeight;
                     cameraSettings.position = eyePos;
                     cameraSettings.rotation = lookRotation;
 

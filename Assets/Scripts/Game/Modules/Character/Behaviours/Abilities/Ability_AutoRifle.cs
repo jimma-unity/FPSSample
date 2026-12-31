@@ -325,7 +325,7 @@ partial class AutoRifle_Update : BaseComponentSystem
 
 		var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);
 		var settings = EntityManager.GetComponentData<Ability_AutoRifle.Settings>(abilityEntity);
-		var character = EntityManager.GetComponentObject<Character>(charAbility.character);
+		var character = EntityManager.GetComponentData<CharacterData>(charAbility.character);
 		var charPredictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
 		
 		abilityCtrl.behaviorState = AbilityControl.State.Active;

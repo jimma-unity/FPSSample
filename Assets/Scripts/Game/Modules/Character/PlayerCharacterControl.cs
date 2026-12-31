@@ -26,7 +26,7 @@ public partial class PlayerCharacterControlSystem : SystemBase
             if (controlledEntity == Entity.Null || !EntityManager.HasComponent<Character>(controlledEntity))
                 continue;
 
-            var character = EntityManager.GetComponentObject<Character>(controlledEntity);
+            ref var character = ref SystemAPI.GetComponentRW<CharacterData>(controlledEntity).ValueRW;
 
             // Update character team
             character.teamId = player.teamIndex;

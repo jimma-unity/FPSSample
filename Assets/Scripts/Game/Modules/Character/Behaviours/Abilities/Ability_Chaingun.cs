@@ -302,7 +302,7 @@ partial class Chaingun_Update : BaseComponentSystem
 
         var charPredictedStateRW = SystemAPI.GetComponentRW<CharacterPredictedData>(characterEntity);
         ref var charPredictedState = ref charPredictedStateRW.ValueRW;
-        var character = EntityManager.GetComponentObject<Character>(characterEntity);
+        var character = EntityManager.GetComponentData<CharacterData>(characterEntity);
 
         abilityCtrl.behaviorState = AbilityControl.State.Active;
         predictedState.SetPhase(Ability_Chaingun.State.Fire, tick);

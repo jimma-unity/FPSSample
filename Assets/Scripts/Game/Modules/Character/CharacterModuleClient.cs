@@ -34,7 +34,7 @@ public partial class CharacterLateUpdate : BaseComponentSystem
             if (EntityManager.HasComponent<NamePlateOwner>(entity))
             {
                 var namePlateOwner = EntityManager.GetComponentObject<NamePlateOwner>(entity);
-                var character = EntityManager.GetComponentObject<Character>(charPresentation.character);
+                var character = SystemAPI.GetComponent<CharacterData>(charPresentation.character);
                 var healthState = SystemAPI.GetComponent<HealthStateData>(charPresentation.character);
                 namePlateOwner.text = character.characterName;
                 namePlateOwner.team = character.teamId;
