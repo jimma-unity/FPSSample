@@ -165,6 +165,23 @@ namespace TransportTests
             CollectionAssert.AreEqual(new[] { a }, client.Ids(TransportEvent.Type.Disconnect));
         }
 
+        // Quitting the game disconnects and shuts the transport down right away, without another update in between
+        [Test]
+        public void ClientShutdownRightAfterDisconnect_ServerSeesDisconnect()
+        {
+            var server = Create(52109);
+            var client = Create();
+
+            var clientId = client.transport.Connect("127.0.0.1", 52109);
+            PumpUntil(() => client.HasEvent(TransportEvent.Type.Connect, clientId) && server.Count(TransportEvent.Type.Connect) == 1, "connect");
+
+            client.transport.Disconnect(clientId);
+            client.transport.Shutdown();
+            m_Endpoints.Remove(client);
+
+            PumpUntil(() => server.Count(TransportEvent.Type.Disconnect) == 1, "server to see the disconnect");
+        }
+
         [Test]
         public void ServerFull_RefusesExtraConnection()
         {

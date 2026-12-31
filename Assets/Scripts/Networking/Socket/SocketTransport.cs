@@ -180,6 +180,9 @@ public class SocketTransport : INetworkTransport
 
     public void Shutdown()
     {
+        // Disconnect only marks a connection as closing, the other end is told in the next update. Without this one a
+        // server keeps the player of a client that quits until server.disconnecttimeout
+        m_Socket.ScheduleUpdate().Complete();
         m_Socket.Dispose();
         m_IdToConnection.Dispose();
     }
