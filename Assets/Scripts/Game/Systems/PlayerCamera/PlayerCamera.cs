@@ -1,6 +1,8 @@
-﻿using UnityEngine;
+﻿using System;
+using Unity.Entities;
+using UnityEngine;
 
 public class PlayerCamera : MonoBehaviour
 {
-    public PlayerCameraSettings cameraSettings;
+    [NonSerialized] public Entity localPlayer;    // Has the PlayerCameraSettings
 }

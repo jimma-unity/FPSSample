@@ -214,10 +214,10 @@ public class ClientGameWorld
         
 #if UNITY_EDITOR
 
-        if (m_GameWorld.GetEntityManager().Exists(m_localPlayer.controlledEntity) &&
-            m_GameWorld.GetEntityManager().HasComponent<UserCommandComponentData>(m_localPlayer.controlledEntity))
+        var controlledEntity = m_GameWorld.GetEntityManager().GetComponentData<LocalPlayerData>(m_localPlayer.entity).controlledEntity;
+        if (m_GameWorld.GetEntityManager().HasComponent<UserCommandComponentData>(controlledEntity))
         {
-            var userCommand = m_GameWorld.GetEntityManager().GetComponentData<UserCommandComponentData>(m_localPlayer.controlledEntity);
+            var userCommand = m_GameWorld.GetEntityManager().GetComponentData<UserCommandComponentData>(controlledEntity);
             m_ReplicatedEntityModule.FinalizedStateHistory(m_PredictedTime.tick-1, m_NetworkClient.serverTime, ref userCommand.command);
         }
 #endif                

@@ -36,6 +36,7 @@ public static class ManagedRefTypes
     static readonly Dictionary<Type, Binding> s_Bindings = new Dictionary<Type, Binding>
     {
         { typeof(Fan), new Binding<Fan>() },
+        { typeof(PlayerCamera), new Binding<PlayerCamera>() },
         { typeof(ReplicatedEntity), new Binding<ReplicatedEntity>() },
         { typeof(Spin), new Binding<Spin>() },
         { typeof(TranslateScale), new Binding<TranslateScale>() },

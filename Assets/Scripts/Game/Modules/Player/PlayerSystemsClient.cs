@@ -14,30 +14,23 @@ public partial class ResolvePlayerReference : BaseComponentSystem
         Group = GetEntityQuery(ComponentType.ReadOnly<PlayerStateData>());
     }
 
-    public void SetLocalPlayer(LocalPlayer localPlayer)
-    {
-        m_LocalPlayer = localPlayer;
-    }
-
     protected override void OnUpdate()
     {
-        if (m_LocalPlayer == null)
-            return;
-        
         // Find player with correct player id
         var entityArray = Group.ToEntityArray(Allocator.Temp);
         var playerStateArray = Group.ToComponentDataArray<PlayerStateData>(Allocator.Temp);
-        for(var playerIndex=0;playerIndex < playerStateArray.Length; playerIndex++)
+        foreach (var localPlayer in SystemAPI.Query<RefRW<LocalPlayerData>>())
         {
-            if (playerStateArray[playerIndex].playerId == m_LocalPlayer.playerId)
+            for(var playerIndex=0;playerIndex < playerStateArray.Length; playerIndex++)
             {
-                m_LocalPlayer.playerEntity = entityArray[playerIndex];
-                break;
+                if (playerStateArray[playerIndex].playerId == localPlayer.ValueRO.playerId)
+                {
+                    localPlayer.ValueRW.playerEntity = entityArray[playerIndex];
+                    break;
+                }
             }
         }
     }
-
-    LocalPlayer m_LocalPlayer;
 }
 
 
@@ -49,19 +42,14 @@ public partial class UpdateServerEntityComponent : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var localPlayerC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>>()
+        foreach (var localPlayer in
+                 SystemAPI.Query<RefRW<LocalPlayerData>>()
                      .WithNone<DespawningEntity>())
         {
-            var localPlayer = localPlayerC.Value;
-
-            if (!localPlayer.TryGetPlayerState(EntityManager, out var player))
+            if (!localPlayer.ValueRO.TryGetPlayerState(EntityManager, out var player))
                 continue;
 
-            if (player.controlledEntity != localPlayer.controlledEntity)
-            {
-                localPlayer.controlledEntity = player.controlledEntity;
-            }
+            localPlayer.ValueRW.controlledEntity = player.controlledEntity;
         }
     }
 }

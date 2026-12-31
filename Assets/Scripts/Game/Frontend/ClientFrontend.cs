@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -151,7 +152,7 @@ partial class ClientFrontendUpdate : BaseComponentSystem
     {
         base.OnCreate();
         m_gameModeGroup = GetEntityQuery(ComponentType.ReadOnly<GameModeData>());
-        m_localPlayerGroup = GetEntityQuery(typeof(LocalPlayer));
+        m_localPlayerGroup = GetEntityQuery(ComponentType.ReadOnly<LocalPlayerData>());
     }
 
     protected override void OnUpdate()
@@ -163,7 +164,7 @@ partial class ClientFrontendUpdate : BaseComponentSystem
         GameDebug.Assert(gameModeCount == 1, "There should only be one gamemode. Found:{0}",
             gameModeCount);
 
-        var localPlayerArray = m_localPlayerGroup.ToComponentArray<LocalPlayer>();
+        var localPlayerArray = m_localPlayerGroup.ToComponentDataArray<LocalPlayerData>(Allocator.Temp);
         GameDebug.Assert(localPlayerArray.Length == 1, "There should only be one localplayer. Found:{0}",
             localPlayerArray.Length);
 

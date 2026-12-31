@@ -14,7 +14,7 @@ public struct CharacterData : IComponentData
 }
 
 // The presentations of the character itself and of its items. Does not include the first-person ones, which
-// LocalPlayerCharacterControl keeps
+// the local player has (FirstPersonPresentationElement)
 [InternalBufferCapacity(4)]
 public struct CharacterPresentationElement : IBufferElementData
 {

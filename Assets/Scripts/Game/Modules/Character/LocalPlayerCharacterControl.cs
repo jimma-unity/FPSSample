@@ -1,83 +1,22 @@
-﻿using System.Collections.Generic;
-using Unity.Collections;
+﻿using Unity.Collections;
 using UnityEngine;
 using Unity.Entities;
 using UnityEditor;
 using UnityEngine.InputSystem;
 
 
-[RequireComponent(typeof(LocalPlayer))]
-[RequireComponent(typeof(PlayerCameraSettings))]
-public class LocalPlayerCharacterControl : MonoBehaviour     
+// The first-person character of the local player. On the entity of the local player
+public struct FirstPersonData : IComponentData
 {
-    [ConfigVar(Name = "char.showhistory", DefaultValue = "0", Description = "Show last char loco states")]
-    public static ConfigVar ShowHistory;
-    
-    public Entity lastRegisteredControlledEntity;      
+    public Entity char3P;    // The controlled character that the first-person presentations were spawned for
+    public Entity char1P;
+}
 
-    public CharacterHealthUI healthUI;
-    public IngameHUD hud;
-
-    public int lastDamageInflictedTick;
-    public int lastDamageReceivedTick;
-
-    public List<AbilityUI> registeredCharUIs = new List<AbilityUI>();
-
-    public class FirstPersonData
-    {
-        public Entity char3P;
-        public Entity char1P;
-        public List<CharacterPresentationSetup> presentations = new List<CharacterPresentationSetup>();
-    }
-
-    public FirstPersonData firstPerson = new FirstPersonData(); 
-
-    CharacterPredictedData[] historyBuffer;
-    private int historyFirstIndex;
-    private int historyCount;
-    
-    public void ShowCharacterHistory(in CharacterPredictedData predictedState)
-    {
-        if(historyBuffer == null)
-            historyBuffer = new CharacterPredictedData[30];
-        
-        var nextIndex = (historyFirstIndex + historyCount) % historyBuffer.Length;
-        historyBuffer[nextIndex] = predictedState;
-//        GameDebug.Log(state.locoState + " sprint:" + state.sprinting + " action:" + state.action);
-            
-        if (historyCount < historyBuffer.Length)
-            historyCount++;
-        else
-            historyFirstIndex = (historyFirstIndex + 1) % historyBuffer.Length;
-
-
-        for (int i = 0; i < historyCount; i++)
-        {
-            var index = (historyFirstIndex + i) % historyBuffer.Length;
-            var state = historyBuffer[index];
-            
-            var y = 2 + i;
-            
-            {
-                var color = (Color32)Color.HSVToRGB(0.21f*(int)state.locoState, 1, 1);
-                var colorRGB = ((color.r >> 4) << 8) | ((color.g >> 4) << 4) | (color.b >> 4); 
-                DebugOverlay.Write(2,y, "^{0}{1}",  colorRGB.ToString("X3"), state.locoState.ToString());
-            }
-            DebugOverlay.Write(14,y, state.sprinting == 1 ? "Sprint" : "no-sprint");
-            {
-                var color = (Color32)Color.HSVToRGB(0.21f*(int)state.action, 1, 1);
-                var colorRGB = ((color.r >> 4) << 8) | ((color.g >> 4) << 4) | (color.b >> 4); 
-                DebugOverlay.Write(26,y, "^{0}{1}:{2}",  colorRGB.ToString("X3"), state.action.ToString(), state.actionStartTick);
-            }
-        }
-
-    }
-
-    public void ClearCharacterHistory()
-    {
-        historyFirstIndex = 0;
-        historyCount = 0;
-    }
+// The first-person presentations of the character and of its items
+[InternalBufferCapacity(4)]
+public struct FirstPersonPresentationElement : IBufferElementData
+{
+    public Entity presentation;
 }
 
 
@@ -89,45 +28,37 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
         m_ResourceManager = resourceManager;
     }
 
-    private List<LocalPlayerCharacterControl> charControlBuffer = new List<LocalPlayerCharacterControl>(2);
-    private List<Entity> entityBuffer = new List<Entity>(2);
     protected override void OnUpdate()
     {
-        charControlBuffer.Clear();
-        entityBuffer.Clear();
-        foreach (var (localPlayerC, characterControlC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>, SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayerCharacterControl>>())
+        // Spawning creates entities, so find the changes first
+        var changes = new NativeList<(Entity localPlayer, Entity char3P)>(Allocator.Temp);
+        foreach (var (localPlayer, firstPerson, entity) in
+                 SystemAPI.Query<RefRO<LocalPlayerData>, RefRO<FirstPersonData>>()
+                     .WithEntityAccess())
         {
-            var localPlayer = localPlayerC.Value;
-            var characterControl = characterControlC.Value;
-
-            var controlledChar3PEntity = EntityManager.Exists(localPlayer.controlledEntity) && EntityManager.HasComponent<CharacterData>(localPlayer.controlledEntity)
-                ? localPlayer.controlledEntity
+            var controlledEntity = localPlayer.ValueRO.controlledEntity;
+            var controlledChar3PEntity = EntityManager.Exists(controlledEntity) && EntityManager.HasComponent<CharacterData>(controlledEntity)
+                ? controlledEntity
                 : Entity.Null;
 
-            if (characterControl.firstPerson.char3P != controlledChar3PEntity)
-            {
-                charControlBuffer.Add(characterControl);
-                entityBuffer.Add(controlledChar3PEntity);
-            }
+            if (firstPerson.ValueRO.char3P != controlledChar3PEntity)
+                changes.Add((entity, controlledChar3PEntity));
         }
 
-        if (charControlBuffer.Count > 0)
+        if (changes.Length > 0)
         {
             var ecb = new EntityCommandBuffer(Allocator.TempJob);
-            for (var i = 0; i < charControlBuffer.Count; i++)
+            var presentations = new NativeList<FirstPersonPresentationElement>(4, Allocator.Temp);
+            foreach (var (localPlayerEntity, charClientEntity) in changes)
             {
-                var charCtrl = charControlBuffer[i];
-                var charClientEntity = entityBuffer[i];
-
                 // Despawn all previous presentation
-                foreach (var charPresentation in charCtrl.firstPerson.presentations)
+                foreach (var element in EntityManager.GetBuffer<FirstPersonPresentationElement>(localPlayerEntity))
                 {
-                    m_world.RequestDespawn(charPresentation.gameObject, ecb);
+                    m_world.RequestDespawn(ecb, element.presentation);
                 }
-                charCtrl.firstPerson.presentations.Clear();
-                charCtrl.firstPerson.char1P = Entity.Null;
-                charCtrl.firstPerson.char3P = charClientEntity;
+
+                presentations.Clear();
+                var firstPerson = new FirstPersonData { char3P = charClientEntity };
 
                 // TODO (mogensh) do all creation of character presentation one place ?
                 // Spawn new 1P Presentation
@@ -141,13 +72,13 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
                     var char1PGUID = heroType.character.prefab1P;
                     var prefab1P = m_ResourceManager.GetSingleAssetResource(char1PGUID) as GameObject;
                     var char1PGOE = m_world.Spawn<GameObjectEntity>(prefab1P);
-                    charCtrl.firstPerson.char1P = char1PGOE.Entity;
-
                     var char1PEntity = char1PGOE.Entity;
+                    firstPerson.char1P = char1PEntity;
+
                     var char1PPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(char1PEntity);
                     char1PPresentation.character = charClientEntity;
                     char1PPresentation.updateTransform = false;
-                    charCtrl.firstPerson.presentations.Add(char1PPresentation);
+                    presentations.Add(new FirstPersonPresentationElement { presentation = char1PEntity });
                     
                     // Create 1P items
                     foreach (var itemEntry in heroType.items)
@@ -162,10 +93,13 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
                             var itemPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(itemEntity);
                             itemPresentation.character = charClientEntity;
                             itemPresentation.attachToPresentation = char1PEntity;
-                            charCtrl.firstPerson.presentations.Add(itemPresentation);
+                            presentations.Add(new FirstPersonPresentationElement { presentation = itemEntity });
                         }
                     }
                 }
+
+                EntityManager.SetComponentData(localPlayerEntity, firstPerson);
+                EntityManager.GetBuffer<FirstPersonPresentationElement>(localPlayerEntity).CopyFrom(presentations.AsArray());
             }
             ecb.Playback(EntityManager);
             ecb.Dispose();
@@ -179,6 +113,9 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
 [DisableAutoCreation]
 public partial class UpdateCharacterCamera : BaseComponentSystem
 {
+    [ConfigVar(Name = "char.showhistory", DefaultValue = "0", Description = "Show last char loco states")]
+    public static ConfigVar ShowHistory;
+
     private const float k_default3PDisst = 2.5f;
     private float camDist3P = k_default3PDisst;
 
@@ -192,13 +129,13 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
     protected override void OnUpdate()
     {
         // SetVisible toggles child geometry only (GameObjectEntity is on the presentation root), so no structural changes
-        foreach (var (localPlayerC, characterControlC, cameraSettingsC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>, SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayerCharacterControl>, SystemAPI.ManagedAPI.UnityEngineComponent<PlayerCameraSettings>>()
+        foreach (var (localPlayerRO, firstPersonRO, firstPersonPresentations, cameraSettingsRW) in
+                 SystemAPI.Query<RefRO<LocalPlayerData>, RefRO<FirstPersonData>, DynamicBuffer<FirstPersonPresentationElement>, RefRW<PlayerCameraSettings>>()
                      .WithNone<DespawningEntity>())
         {
-            var localPlayer = localPlayerC.Value;
-            var characterControl = characterControlC.Value;
-            var cameraSettings = cameraSettingsC.Value;
+            var localPlayer = localPlayerRO.ValueRO;
+            var firstPerson = firstPersonRO.ValueRO;
+            ref var cameraSettings = ref cameraSettingsRW.ValueRW;
 
             if (localPlayer.controlledEntity == Entity.Null || !EntityManager.HasComponent<CharacterData>(localPlayer.controlledEntity))
             {
@@ -206,7 +143,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
                 continue;
             }
 
-            if (characterControl.firstPerson.char1P == Entity.Null)
+            if (firstPerson.char1P == Entity.Null)
             {
                 controlledEntity = Entity.Null;
                 continue;
@@ -218,14 +155,14 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             var charPredictedState = SystemAPI.GetComponent<CharacterPredictedData>(localPlayer.controlledEntity);
 
             var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(localPlayer.controlledEntity);
-            var character1P = EntityManager.GetComponentObject<Character1P>(characterControl.firstPerson.char1P);
+            var character1P = EntityManager.GetComponentObject<Character1P>(firstPerson.char1P);
 
             // Check if this is first time update is called with this controlled entity
             var characterChanged = localPlayer.controlledEntity != controlledEntity;
             if (characterChanged)
             {
                 controlledEntity = localPlayer.controlledEntity;
-                characterControl.ClearCharacterHistory();
+                ClearCharacterHistory();
             }
 
             // Update character visibility
@@ -235,9 +172,9 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             {
                 EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation).SetVisible(thirdPerson);
             }
-            foreach (var charPress in characterControl.firstPerson.presentations)
+            foreach (var element in firstPersonPresentations)
             {
-                charPress.SetVisible(!thirdPerson);
+                EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation).SetVisible(!thirdPerson);
             }
 
             // Update camera settings
@@ -272,7 +209,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
                     cameraSettings.position = camWorldPos;
                     cameraSettings.rotation = userCommand.command.lookRotation * cameraRotationOffset;
 
-                    var char1PPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(characterControl.firstPerson.char1P);
+                    var char1PPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(firstPerson.char1P);
                     char1PPresentation.transform.position = charWorldPos;
                     char1PPresentation.transform.rotation = userCommand.command.lookRotation;
 
@@ -310,13 +247,60 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
 
 
             // TODO (mogensh) find better place to put this.
-            if (LocalPlayerCharacterControl.ShowHistory.IntValue > 0)
+            if (ShowHistory.IntValue > 0)
             {
-                characterControl.ShowCharacterHistory(charPredictedState);
+                ShowCharacterHistory(charPredictedState);
             }
         }
     }
 
     bool forceThirdPerson;
     Entity controlledEntity;
+
+    CharacterPredictedData[] historyBuffer;
+    private int historyFirstIndex;
+    private int historyCount;
+    
+    void ShowCharacterHistory(in CharacterPredictedData predictedState)
+    {
+        if(historyBuffer == null)
+            historyBuffer = new CharacterPredictedData[30];
+        
+        var nextIndex = (historyFirstIndex + historyCount) % historyBuffer.Length;
+        historyBuffer[nextIndex] = predictedState;
+//        GameDebug.Log(state.locoState + " sprint:" + state.sprinting + " action:" + state.action);
+            
+        if (historyCount < historyBuffer.Length)
+            historyCount++;
+        else
+            historyFirstIndex = (historyFirstIndex + 1) % historyBuffer.Length;
+
+
+        for (int i = 0; i < historyCount; i++)
+        {
+            var index = (historyFirstIndex + i) % historyBuffer.Length;
+            var state = historyBuffer[index];
+            
+            var y = 2 + i;
+            
+            {
+                var color = (Color32)Color.HSVToRGB(0.21f*(int)state.locoState, 1, 1);
+                var colorRGB = ((color.r >> 4) << 8) | ((color.g >> 4) << 4) | (color.b >> 4); 
+                DebugOverlay.Write(2,y, "^{0}{1}",  colorRGB.ToString("X3"), state.locoState.ToString());
+            }
+            DebugOverlay.Write(14,y, state.sprinting == 1 ? "Sprint" : "no-sprint");
+            {
+                var color = (Color32)Color.HSVToRGB(0.21f*(int)state.action, 1, 1);
+                var colorRGB = ((color.r >> 4) << 8) | ((color.g >> 4) << 4) | (color.b >> 4); 
+                DebugOverlay.Write(26,y, "^{0}{1}:{2}",  colorRGB.ToString("X3"), state.action.ToString(), state.actionStartTick);
+            }
+        }
+
+    }
+
+    void ClearCharacterHistory()
+    {
+        historyFirstIndex = 0;
+        historyCount = 0;
+    }
 }

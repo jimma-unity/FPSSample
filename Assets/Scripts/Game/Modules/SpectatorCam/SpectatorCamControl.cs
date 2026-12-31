@@ -1,10 +1,4 @@
-﻿using Unity.Collections;
-using Unity.Entities;
-using UnityEngine;
-
-public class SpectatorCamControl : MonoBehaviour
-{
-}
+﻿using Unity.Entities;
 
 [DisableAutoCreation]
 public partial class UpdateSpectatorCamControl : BaseComponentSystem
@@ -14,18 +8,16 @@ public partial class UpdateSpectatorCamControl : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (localPlayerC, cameraSettingsC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>, SystemAPI.ManagedAPI.UnityEngineComponent<PlayerCameraSettings>>()
-                     .WithAll<SpectatorCamControl>())
+        foreach (var (localPlayer, cameraSettingsRW) in
+                 SystemAPI.Query<RefRO<LocalPlayerData>, RefRW<PlayerCameraSettings>>())
         {
-            var localPlayer = localPlayerC.Value;
-            var controlledEntity = localPlayer.controlledEntity;
+            var controlledEntity = localPlayer.ValueRO.controlledEntity;
 
             if (controlledEntity == Entity.Null || !EntityManager.HasComponent<SpectatorCamData>(controlledEntity))
                 continue;
 
             var spectatorCam = SystemAPI.GetComponent<SpectatorCamData>(controlledEntity);
-            var cameraSettings = cameraSettingsC.Value;
+            ref var cameraSettings = ref cameraSettingsRW.ValueRW;
             cameraSettings.isEnabled = true;
             cameraSettings.position = spectatorCam.position;
             cameraSettings.rotation = spectatorCam.rotation;

@@ -4,8 +4,10 @@ using System.Collections.Generic;
 using UnityEngine.InputSystem;
 
 [DisableAutoCreation]
-public partial class HandlePlayerCameraControlSpawn : InitializeComponentSystem<PlayerCameraSettings>
+public partial class HandlePlayerCameraControlSpawn : InitializeComponentDataSystem<PlayerCameraSettings, HandlePlayerCameraControlSpawn.Initialized>
 {
+    public struct Initialized : IComponentData {}
+
     public HandlePlayerCameraControlSpawn(GameWorld world) : base(world)
     {
         m_cameraPrefab = Resources.Load<PlayerCamera>("Prefabs/PlayerCamera");
@@ -14,7 +16,7 @@ public partial class HandlePlayerCameraControlSpawn : InitializeComponentSystem<
     protected override void Initialize(Entity entity, PlayerCameraSettings component)
     {
         var camera = m_world.Spawn<PlayerCamera>(m_cameraPrefab.gameObject);
-        camera.cameraSettings = component;
+        camera.localPlayer = entity;
         camera.gameObject.SetActive(false);
     }
 
@@ -28,12 +30,11 @@ public partial class UpdatePlayerCameras : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (cameraC, playerCameraC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<Camera>, SystemAPI.ManagedAPI.UnityEngineComponent<PlayerCamera>>())
+        foreach (var playerCameraRef in SystemAPI.Query<RefRO<ManagedRef<PlayerCamera>>>())
         {
-            var camera = cameraC.Value;
-            var playerCamera = playerCameraC.Value;
-            var settings = playerCamera.cameraSettings;
+            var playerCamera = playerCameraRef.ValueRO.Value.Value;
+            var camera = playerCamera.GetComponent<Camera>();
+            var settings = SystemAPI.GetComponent<PlayerCameraSettings>(playerCamera.localPlayer);
             var enabled = settings.isEnabled;
             var isActive = camera.gameObject.activeSelf;
             if (!enabled)

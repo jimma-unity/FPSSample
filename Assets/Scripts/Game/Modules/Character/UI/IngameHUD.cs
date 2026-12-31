@@ -20,7 +20,7 @@ public class IngameHUD : MonoBehaviour
         gameObject.SetActive(active);
     }
 
-    public void FrameUpdate(in PlayerStateData playerState, PlayerCameraSettings cameraSettings)
+    public void FrameUpdate(in PlayerStateData playerState, in PlayerCameraSettings cameraSettings)
     {
         var show = showHud.IntValue > 0;
         if (m_Canvas.enabled != show)

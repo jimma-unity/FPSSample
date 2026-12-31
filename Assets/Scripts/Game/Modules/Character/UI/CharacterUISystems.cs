@@ -1,4 +1,5 @@
-﻿using Unity.Collections;
+﻿using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 
@@ -15,146 +16,136 @@ public partial class UpdateCharacterUI : BaseComponentSystem
     protected override void OnCreate()
     {
         base.OnCreate();
-        Group = GetEntityQuery(typeof(LocalPlayer), typeof(PlayerCameraSettings),
-            typeof(LocalPlayerCharacterControl));
+        Group = GetEntityQuery(ComponentType.ReadOnly<LocalPlayerData>(), ComponentType.ReadOnly<PlayerCameraSettings>());
     }
 
     protected override void OnDestroy()
     {
-        var entityArray = Group.ToEntityArray(Allocator.TempJob);
-        var ecb = new EntityCommandBuffer(Allocator.TempJob);
-        for (int i = 0; i < entityArray.Length; i++)
-        {
-            var characterControl = EntityManager.GetComponentObject<LocalPlayerCharacterControl>(entityArray[i]);
-            if (characterControl.hud == null)
-                continue;
-            m_world.RequestDespawn(characterControl.hud.gameObject, ecb);
-        }
-        ecb.Playback(EntityManager);
-        ecb.Dispose();
-        entityArray.Dispose();
+        // The health and ability UIs are children of the HUD
+        if (m_HUD != null)
+            m_world.RequestDespawn(m_HUD.gameObject);
     }
 
     protected override void OnUpdate()
     {
         var time = m_world.worldTime;
 
-        var entityArray = Group.ToEntityArray(Allocator.TempJob);
+        var localPlayerArray = Group.ToComponentDataArray<LocalPlayerData>(Allocator.Temp);
+        GameDebug.Assert(localPlayerArray.Length <= 1, "There should never be more than 1 local player!");
+        if (localPlayerArray.Length == 0)
+            return;
 
-        GameDebug.Assert(entityArray.Length <= 1, "There should never be more than 1 local player!");
+        var player = localPlayerArray[0];
+        var cameraSettings = Group.ToComponentDataArray<PlayerCameraSettings>(Allocator.Temp)[0];
 
-        for (var i = 0; i < entityArray.Length; i++)
+        if (m_HUD == null)
+            m_HUD = m_world.Spawn<IngameHUD>(m_prefab.gameObject);
+
+        // Handle controlled entity change
+        if (m_ControlledEntity != player.controlledEntity)
         {
-            var entity = entityArray[i];
-            var player = EntityManager.GetComponentObject<LocalPlayer>(entity);
-            var characterControl = EntityManager.GetComponentObject<LocalPlayerCharacterControl>(entity);
-            var cameraSettings = EntityManager.GetComponentObject<PlayerCameraSettings>(entity);
-
-            if (characterControl.hud == null)
-                characterControl.hud = m_world.Spawn<IngameHUD>(m_prefab.gameObject);
-
-            // Handle controlled entity change
-            if (characterControl.lastRegisteredControlledEntity != player.controlledEntity)
-            {
-                // Delete all current UI elements
-                if(characterControl.healthUI != null)
-                    GameObject.Destroy(characterControl.healthUI.gameObject);
-                characterControl.healthUI = null;
+            // Delete all current UI elements
+            if(m_HealthUI != null)
+                GameObject.Destroy(m_HealthUI.gameObject);
+            m_HealthUI = null;
+            
+            foreach(var charUI in m_AbilityUIs)
+                GameObject.Destroy(charUI.gameObject);
+            m_AbilityUIs.Clear();
                 
-                foreach(var charUI in characterControl.registeredCharUIs)
-                    GameObject.Destroy(charUI.gameObject);
-                characterControl.registeredCharUIs.Clear();
-                    
-                // 
-                characterControl.lastRegisteredControlledEntity = Entity.Null;
+            // 
+            m_ControlledEntity = Entity.Null;
 
 
-                // Set new controlled entity
-                if (EntityManager.HasComponent<CharacterData>(player.controlledEntity))
-                {
-                    characterControl.lastRegisteredControlledEntity = player.controlledEntity;
-                }
-                    
-
-                // Build new UI elements
-                if (characterControl.lastRegisteredControlledEntity != Entity.Null &&
-                    EntityManager.Exists(characterControl.lastRegisteredControlledEntity))
-                {
-                    var characterEntity = characterControl.lastRegisteredControlledEntity;
-                    var charPresentation = EntityManager.GetComponentData<CharacterData>(characterEntity).presentation;
-                    
-                    if (EntityManager.HasComponent<CharacterUISetup>(charPresentation))
-                    {
-                        // TODO (mogensh) we should move UI setup out to Hero setup (or something similar clientside)
-                        var uiSetup = EntityManager.GetComponentObject<CharacterUISetup>(charPresentation);
-                        if (uiSetup.healthUIPrefab != null)
-                        {
-                            characterControl.healthUI = GameObject.Instantiate(uiSetup.healthUIPrefab);
-                            characterControl.healthUI.transform.SetParent(characterControl.hud.transform, false);
-                        }
-                    }
-
-                    foreach (var element in EntityManager.GetBuffer<CharacterPresentationElement>(characterEntity))
-                    {
-                        var cherPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation);
-                        if (cherPresentation.uiPrefabs == null || cherPresentation.uiPrefabs.Length == 0)
-                            continue;
-
-                        foreach (var uiPrefab in cherPresentation.uiPrefabs)
-                        {
-                            var abilityUI = GameObject.Instantiate(uiPrefab);
-                            abilityUI.abilityOwner = characterEntity;
-                        
-                            abilityUI.transform.SetParent(characterControl.hud.transform, false);
-                            characterControl.registeredCharUIs.Add(abilityUI);
-                        }
-                    }
-                }
-            }
-
-
-            // Update current setup
-            if (characterControl.lastRegisteredControlledEntity == Entity.Null)
-                continue;
-
-            // Check for damage inflicted and recieved
-            var damageHistory = EntityManager.GetComponentData<DamageHistoryData>(characterControl.lastRegisteredControlledEntity);
-            if (damageHistory.inflictedDamage.tick > characterControl.lastDamageInflictedTick)
+            // Set new controlled entity
+            if (EntityManager.HasComponent<CharacterData>(player.controlledEntity))
             {
-                characterControl.lastDamageInflictedTick = damageHistory.inflictedDamage.tick;
-                characterControl.hud.ShowHitMarker(damageHistory.inflictedDamage.lethal == 1);
-            }
-
-            var charAnimState =
-                EntityManager.GetComponentData<CharacterInterpolatedData>(characterControl
-                    .lastRegisteredControlledEntity);
-            if (charAnimState.damageTick > characterControl.lastDamageReceivedTick)
-            {
-                characterControl.hud.m_Crosshair.ShowHitDirectionIndicator(charAnimState.damageDirection);
-                characterControl.lastDamageReceivedTick = charAnimState.damageTick;
-            }
-
-            // Update health
-            if (characterControl.healthUI != null)
-            {
-                var healthState = EntityManager.GetComponentData<HealthStateData>(characterControl.lastRegisteredControlledEntity);
-                characterControl.healthUI.UpdateUI(ref healthState);
+                m_ControlledEntity = player.controlledEntity;
             }
                 
 
-            // Without a player state this is the default, which shows no goal
-            player.TryGetPlayerState(EntityManager, out var playerState);
-            characterControl.hud.FrameUpdate(playerState, cameraSettings);
-
-            foreach (var charUI in characterControl.registeredCharUIs)
+            // Build new UI elements
+            if (m_ControlledEntity != Entity.Null &&
+                EntityManager.Exists(m_ControlledEntity))
             {
-                charUI.UpdateAbilityUI(EntityManager, ref time);
+                var characterEntity = m_ControlledEntity;
+                var charPresentation = EntityManager.GetComponentData<CharacterData>(characterEntity).presentation;
+                
+                if (EntityManager.HasComponent<CharacterUISetup>(charPresentation))
+                {
+                    // TODO (mogensh) we should move UI setup out to Hero setup (or something similar clientside)
+                    var uiSetup = EntityManager.GetComponentObject<CharacterUISetup>(charPresentation);
+                    if (uiSetup.healthUIPrefab != null)
+                    {
+                        m_HealthUI = GameObject.Instantiate(uiSetup.healthUIPrefab);
+                        m_HealthUI.transform.SetParent(m_HUD.transform, false);
+                    }
+                }
+
+                foreach (var element in EntityManager.GetBuffer<CharacterPresentationElement>(characterEntity))
+                {
+                    var cherPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation);
+                    if (cherPresentation.uiPrefabs == null || cherPresentation.uiPrefabs.Length == 0)
+                        continue;
+
+                    foreach (var uiPrefab in cherPresentation.uiPrefabs)
+                    {
+                        var abilityUI = GameObject.Instantiate(uiPrefab);
+                        abilityUI.abilityOwner = characterEntity;
+                    
+                        abilityUI.transform.SetParent(m_HUD.transform, false);
+                        m_AbilityUIs.Add(abilityUI);
+                    }
+                }
             }
         }
 
-        entityArray.Dispose();
+
+        // Update current setup
+        if (m_ControlledEntity == Entity.Null)
+            return;
+
+        // Check for damage inflicted and recieved
+        var damageHistory = EntityManager.GetComponentData<DamageHistoryData>(m_ControlledEntity);
+        if (damageHistory.inflictedDamage.tick > m_LastDamageInflictedTick)
+        {
+            m_LastDamageInflictedTick = damageHistory.inflictedDamage.tick;
+            m_HUD.ShowHitMarker(damageHistory.inflictedDamage.lethal == 1);
+        }
+
+        var charAnimState =
+            EntityManager.GetComponentData<CharacterInterpolatedData>(m_ControlledEntity);
+        if (charAnimState.damageTick > m_LastDamageReceivedTick)
+        {
+            m_HUD.m_Crosshair.ShowHitDirectionIndicator(charAnimState.damageDirection);
+            m_LastDamageReceivedTick = charAnimState.damageTick;
+        }
+
+        // Update health
+        if (m_HealthUI != null)
+        {
+            var healthState = EntityManager.GetComponentData<HealthStateData>(m_ControlledEntity);
+            m_HealthUI.UpdateUI(ref healthState);
+        }
+            
+
+        // Without a player state this is the default, which shows no goal
+        player.TryGetPlayerState(EntityManager, out var playerState);
+        m_HUD.FrameUpdate(playerState, cameraSettings);
+
+        foreach (var charUI in m_AbilityUIs)
+        {
+            charUI.UpdateAbilityUI(EntityManager, ref time);
+        }
     }
 
-    IngameHUD m_prefab;
+    readonly IngameHUD m_prefab;
+
+    IngameHUD m_HUD;
+    CharacterHealthUI m_HealthUI;
+    readonly List<AbilityUI> m_AbilityUIs = new List<AbilityUI>();
+    Entity m_ControlledEntity;    // The character that the UI was built for
+    int m_LastDamageInflictedTick;
+    int m_LastDamageReceivedTick;
 }
 

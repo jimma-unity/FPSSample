@@ -1,6 +1,4 @@
-﻿using System;
-using UnityEngine;
-using Unity.Entities;
+﻿using Unity.Entities;
 
 
 
@@ -10,21 +8,12 @@ public struct ServerEntity : IComponentData    // TODO (mogensh) move to Replica
     public int foo;
 }
 
-public class LocalPlayer : MonoBehaviour
+// On the entity of the local player
+public struct LocalPlayerData : IComponentData
 {
-    public int playerId = -1;
-
+    public int playerId;
     public Entity playerEntity;    // Has the PlayerStateData of this player. Null until it has been replicated
-    public NetworkClient networkClient;
-
-    public UserCommand command = UserCommand.defaultCommand;     
-    public TickStateDenseBuffer<UserCommand> commandBuffer = new TickStateDenseBuffer<UserCommand>(NetworkConfig.commandClientBufferSize); 
-    public Entity controlledEntity;   
-
-    [System.NonSerialized] public float m_debugMoveDuration;
-    [System.NonSerialized] public float m_debugMovePhaseDuration;
-    [System.NonSerialized] public float m_debugMoveTurnSpeed;
-    [System.NonSerialized] public float m_debugMoveMag;
+    public Entity controlledEntity;
 
     // Returns false if the player state has not been replicated yet or has been despawned 
     public bool TryGetPlayerState(EntityManager entityManager, out PlayerStateData playerState)
@@ -37,6 +26,33 @@ public class LocalPlayer : MonoBehaviour
 
         playerState = entityManager.GetComponentData<PlayerStateData>(playerEntity);
         return true;
+    }
+}
+
+// The part of the local player that systems don't use: its commands and the connection they are sent on
+public class LocalPlayer
+{
+    public Entity entity;    // Has LocalPlayerData. Null for thin clients
+    public NetworkClient networkClient;
+
+    public UserCommand command = UserCommand.defaultCommand;     
+    public TickStateDenseBuffer<UserCommand> commandBuffer = new TickStateDenseBuffer<UserCommand>(NetworkConfig.commandClientBufferSize); 
+
+    public float m_debugMoveDuration;
+    public float m_debugMovePhaseDuration;
+    public float m_debugMoveTurnSpeed;
+    public float m_debugMoveMag;
+
+    public LocalPlayer(NetworkClient networkClient)
+    {
+        this.networkClient = networkClient;
+        command.lookPitch = 90;
+    }
+
+    // Returns false if the player state has not been replicated yet or has been despawned 
+    public bool TryGetPlayerState(EntityManager entityManager, out PlayerStateData playerState)
+    {
+        return entityManager.GetComponentData<LocalPlayerData>(entity).TryGetPlayerState(entityManager, out playerState);
     }
 }
 

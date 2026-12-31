@@ -48,9 +48,8 @@ Player module handles server broadcasting of player information. The sampling of
 Server creates a *Player* entity for each connected player. 
 Player entities contain data that the server sends to all connected clients (e.g. playername and what character the player is controlling). This data that is sent only to the client that the player represents (e.g. what UI elements to open)       
 
-Each client acontains a *LocalPlayer* instantiation that has local presentation components (e.g camera control and UI).
-Components specific to the type of entity that is being controlled can be added to the LocalPlayer for custom handling.
-E.g. the *LocalPlayerCharacterControl* from the CharacterModule is attached to LocalPlayer to handling player controlling of character.  
+Each client has one entity for its local player, created by *PlayerModuleClient*. It has *LocalPlayerData* (which player this is and what it controls), *PlayerCameraSettings*, and *FirstPersonData* with the first person presentations from the Character module.
+The sampled user commands and the network connection are in the *LocalPlayer* class, because no system uses them. Thin clients only have that class, and no entity.  
 
 ### Character Module
 The Character module is responsible for character abilities, animation and UI.

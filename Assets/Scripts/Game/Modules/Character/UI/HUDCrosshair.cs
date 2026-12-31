@@ -32,7 +32,7 @@ public class HUDCrosshair : MonoBehaviour
         damageIndicator.gameObject.SetActive(false);
     }
 
-    public void FrameUpdate(PlayerCameraSettings cameraSettings)
+    public void FrameUpdate(in PlayerCameraSettings cameraSettings)
     {
         if(debugHudMarker.IntValue > 0)
         {

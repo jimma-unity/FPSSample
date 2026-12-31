@@ -43,18 +43,17 @@ public class PlayerModuleClient
         m_world.GetECSWorld().DestroySystemManaged(m_UpdateServerEntityComponent);
         
         if(m_LocalPlayer != null)
-            m_world.RequestDespawn(m_LocalPlayer.gameObject);
+            m_world.RequestDespawn(m_LocalPlayer.entity);
     }
 
     public LocalPlayer RegisterLocalPlayer(int playerId, NetworkClient networkClient)
     {
-        var prefab = Resources.Load<LocalPlayer>("Prefabs/LocalPlayer");
-        m_LocalPlayer = m_world.Spawn<LocalPlayer>(prefab.gameObject);
-        m_LocalPlayer.playerId = playerId;
-        m_LocalPlayer.networkClient = networkClient;
-        m_LocalPlayer.command.lookPitch = 90;
-        
-        m_ResolvePlayerReference.SetLocalPlayer(m_LocalPlayer);
+        var entityManager = m_world.GetEntityManager();
+        var entity = entityManager.CreateEntity(typeof(LocalPlayerData), typeof(PlayerCameraSettings),
+            typeof(FirstPersonData), typeof(FirstPersonPresentationElement));
+        entityManager.SetComponentData(entity, new LocalPlayerData { playerId = playerId });
+
+        m_LocalPlayer = new LocalPlayer(networkClient) { entity = entity };
         return m_LocalPlayer;
     }
 
@@ -148,13 +147,13 @@ public class PlayerModuleClient
     
     public void StoreCommand(int tick)
     {
+        if (LocalPlayerData.playerEntity == Entity.Null)
+            return;
+
         StoreCommand(m_LocalPlayer, tick);
     }
     public static void StoreCommand(LocalPlayer localPlayer, int tick)
     {
-        if (localPlayer.playerEntity == Entity.Null)
-            return;
-
         localPlayer.command.checkTick = tick;
 
         var lastBufferTick = localPlayer.commandBuffer.LastTick();
@@ -173,11 +172,12 @@ public class PlayerModuleClient
     // Fetches command for a tick and stores it in the UserCommandComponent
     public void RetrieveCommand(int tick)
     {
-        GameDebug.Assert(m_LocalPlayer.playerEntity != Entity.Null, "No player state set");
-        if (m_LocalPlayer.controlledEntity == Entity.Null)
+        var localPlayerData = LocalPlayerData;
+        GameDebug.Assert(localPlayerData.playerEntity != Entity.Null, "No player state set");
+        if (localPlayerData.controlledEntity == Entity.Null)
             return;
       
-        var userCommand = m_world.GetEntityManager().GetComponentData<UserCommandComponentData>(m_LocalPlayer.controlledEntity);
+        var userCommand = m_world.GetEntityManager().GetComponentData<UserCommandComponentData>(localPlayerData.controlledEntity);
 
         var command = UserCommand.defaultCommand;
         var found = m_LocalPlayer.commandBuffer.TryGetValue(tick, ref command);
@@ -188,7 +188,7 @@ public class PlayerModuleClient
         userCommand.command = command;
 
         m_world.GetEntityManager()
-            .SetComponentData<UserCommandComponentData>(m_LocalPlayer.controlledEntity, userCommand);
+            .SetComponentData<UserCommandComponentData>(localPlayerData.controlledEntity, userCommand);
     }
 
     public bool HasCommands(int firstTick, int lastTick)
@@ -200,13 +200,13 @@ public class PlayerModuleClient
 
     public void SendCommand(int tick)
     {
+        if (LocalPlayerData.playerEntity == Entity.Null)
+            return;
+
         SendCommand(m_LocalPlayer, tick);
     }
     public static void SendCommand(LocalPlayer localPlayer, int tick)
     {
-        if (localPlayer.playerEntity == Entity.Null)
-            return;
-
         var command =  UserCommand.defaultCommand;
         var commandValid = localPlayer.commandBuffer.TryGetValue(tick, ref command);        
         if (commandValid)
@@ -234,6 +234,11 @@ public class PlayerModuleClient
     public void CameraUpdate()
     {
         m_UpdatePlayerCameras.Update();
+    }
+
+    LocalPlayerData LocalPlayerData
+    {
+        get { return m_world.GetEntityManager().GetComponentData<LocalPlayerData>(m_LocalPlayer.entity); }
     }
 
     readonly GameWorld m_world;

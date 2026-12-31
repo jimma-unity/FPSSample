@@ -1,6 +1,8 @@
-﻿using UnityEngine;
+﻿using Unity.Entities;
+using UnityEngine;
 
-public class PlayerCameraSettings : MonoBehaviour  
+// On the entity of the local player. UpdatePlayerCameras applies it to the PlayerCamera
+public struct PlayerCameraSettings : IComponentData
 {        
     public bool isEnabled;         
     public Vector3 position;

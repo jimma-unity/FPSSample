@@ -55,14 +55,15 @@ public partial class UpdateNamePlates : BaseComponentSystem
 
 	protected override void OnUpdate()
 	{
-		LocalPlayer localPlayer = null;
-		foreach (var localPlayerC in SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<LocalPlayer>>())
+		// Without a local player this is the default, which has no player state
+		LocalPlayerData localPlayer = default;
+		foreach (var localPlayerRO in SystemAPI.Query<RefRO<LocalPlayerData>>())
 		{
-			localPlayer = localPlayerC.Value;
+			localPlayer = localPlayerRO.ValueRO;
 			break;
 		}
 
-		if (localPlayer == null || !localPlayer.TryGetPlayerState(EntityManager, out var playerState))
+		if (!localPlayer.TryGetPlayerState(EntityManager, out var playerState))
 			return;
 
 		foreach (var (plateOwnerC, charPresentationC) in

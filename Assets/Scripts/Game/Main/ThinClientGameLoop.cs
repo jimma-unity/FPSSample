@@ -70,17 +70,6 @@ public class ThinClientGameWorld
         m_GameWorld.worldTime = m_PredictedTime;
 
         m_GameWorld.worldTime = m_RenderTime;
-
-#if UNITY_EDITOR
-
-        if (m_GameWorld.GetEntityManager().Exists(m_localPlayer.controlledEntity) &&
-            m_GameWorld.GetEntityManager().HasComponent<UserCommandComponentData>(m_localPlayer.controlledEntity))
-        {
-            //var userCommand = m_GameWorld.GetEntityManager().GetComponentData<UserCommandComponentData>(m_localPlayer.controlledEntity);
-            //m_ReplicatedEntityModule.FinalizedStateHistory(m_PredictedTime.tick-1, m_NetworkClient.serverTime, ref userCommand.command);
-        }
-#endif                
-        
     }
     
     public void LateUpdate(ChatSystemClient chatSystem, float frameDuration)
@@ -88,24 +77,10 @@ public class ThinClientGameWorld
     }
 
 
-    GameObject localPlayerPrefab = null;
-    public LocalPlayer RegisterLocalPlayer(int playerId)
+    // Snapshots are dropped, so the player state never gets replicated. The local player only sends commands and has no entity
+    public void RegisterLocalPlayer()
     {
-        //m_ReplicatedEntityModule.SetLocalPlayerId(playerId);
-        //m_localPlayer = m_PlayerModule.RegisterLocalPlayer(playerId, m_NetworkClient);
-        if(localPlayerPrefab == null)
-            localPlayerPrefab = Resources.Load("Prefabs/LocalPlayer") as GameObject;
-        m_localPlayer = GameObject.Instantiate(localPlayerPrefab).GetComponent<LocalPlayer>();// m_world.Spawn<LocalPlayer>(prefab.gameObject);
-        m_localPlayer.playerId = playerId;
-        m_localPlayer.networkClient = m_NetworkClient;
-        m_localPlayer.command.lookPitch = 90;
-
-        // Snapshots are dropped, so the player state never gets replicated. Commands are only sent when there is one
-        var entityManager = m_GameWorld.GetEntityManager();
-        m_localPlayer.playerEntity = entityManager.CreateEntity(typeof(PlayerStateData));
-        entityManager.SetComponentData(m_localPlayer.playerEntity, new PlayerStateData { playerId = playerId, playerName = "asdf" });
-
-        return m_localPlayer;
+        m_localPlayer = new LocalPlayer(m_NetworkClient);
     }
 
     public ISnapshotConsumer GetSnapshotConsumer()
@@ -489,7 +464,7 @@ public class ThinClient : INetworkCallbacks, INetworkClientCallbacks
         m_clientWorld = new ThinClientGameWorld(m_GameWorld, m_NetworkClient, m_NetworkStatistics);
         m_clientWorld.PredictionEnabled = m_predictionEnabled;
 
-        m_LocalPlayer = m_clientWorld.RegisterLocalPlayer(m_NetworkClient.clientId);
+        m_clientWorld.RegisterLocalPlayer();
         
         m_NetworkClient.QueueEvent((ushort)GameNetworkEvents.EventType.PlayerReady, true, (ref NetworkWriter data) => {});
 
@@ -501,9 +476,6 @@ public class ThinClient : INetworkCallbacks, INetworkClientCallbacks
 
         //Game.game.clientFrontend.Clear();
 
-        GameObject.Destroy(m_LocalPlayer.gameObject);
-        m_LocalPlayer = null;
-        
         m_clientWorld.Shutdown();
         m_clientWorld = null;
 
@@ -591,7 +563,6 @@ public class ThinClient : INetworkCallbacks, INetworkClientCallbacks
     private SocketTransport m_Transport;
     NetworkClient m_NetworkClient;
     
-    LocalPlayer m_LocalPlayer;
     PlayerSettings m_requestedPlayerSettings = new PlayerSettings();
     bool m_playerSettingsUpdated;
 
