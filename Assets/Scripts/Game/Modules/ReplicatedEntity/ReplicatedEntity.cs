@@ -5,6 +5,7 @@ using Unity.Collections;
 using UnityEngine;
 using Unity.Entities;
 using Unity.Mathematics;
+using Unity.Properties;
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -19,8 +20,9 @@ using UnityEditor.SceneManagement;
 public struct ReplicatedEntityData : IComponentData, IReplicatedComponent
 {
     public WeakAssetReference assetGuid;    // Guid of asset this entity is created from
-    [NonSerialized] public int id;
-    [NonSerialized] public int predictingPlayerId;
+    // CreateProperty shows them in the inspector of the entity. They are not saved
+    [NonSerialized, CreateProperty] public int id;
+    [NonSerialized, CreateProperty] public int predictingPlayerId;
 
     public ReplicatedEntityData(WeakAssetReference guid)
     {

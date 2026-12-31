@@ -9,7 +9,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4645321401236172}
-  - component: {fileID: 114444606829726130}
   - component: {fileID: 114913520642604342}
   - component: {fileID: 114292897434375330}
   m_Layer: 0
@@ -34,18 +33,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &114444606829726130
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1049470870522562}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5bf10cdea1344482e91a4f2b58506b77, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!114 &114913520642604342
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -83,4 +70,3 @@ MonoBehaviour:
   captureIndex: 0
   captureTime: 10
   spawns: []
-  animator: {fileID: 0}

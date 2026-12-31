@@ -39,4 +39,19 @@ public class CapturePointReference : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
+    [ConfigVar(Name = "debug.capture", DefaultValue = "0", Description = "Debugging capture zones")]
+    static ConfigVar debugCapture;
+    int m_DebugCapture;
+
+    void Update()
+    {
+        // Only when the value changes, so that it doesn't override the state from the server all the time
+        if (debugCapture == null || m_DebugCapture == debugCapture.IntValue)
+            return;
+
+        m_DebugCapture = debugCapture.IntValue;
+        GetComponent<Animator>().SetInteger("Captured", m_DebugCapture);
+    }
+#endif
 }

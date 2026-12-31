@@ -1,7 +1,10 @@
 ﻿using System;
+using Unity.Collections;
 using Unity.Entities;
+using Unity.Mathematics;
 using UnityEngine;
 
+// Authoring only. Capture points are placed in an entity SubScene and baked, so there is no GameObject at runtime
 public class CapturePoint : MonoBehaviour
 {
     public string objectiveName;
@@ -10,7 +13,6 @@ public class CapturePoint : MonoBehaviour
     public byte captureIndex;
     public float captureTime = 10.0f;
     public SpawnPoint[] spawns;
-    public Animator animator;
 
     public enum Status
     {
@@ -22,32 +24,32 @@ public class CapturePoint : MonoBehaviour
         Completed
     }
 
-    [System.NonSerialized]
-    public Status status;
-    [System.NonSerialized]
-    public float captured;
-
-    private void OnEnable()
+    class Baker : Baker<CapturePoint>
     {
-        // TODO (mogensh) As we dont have good way of having strings on ECS data components we keep this as monobehavior and only use GameModeData for serialization 
-        var goe = GetComponent<GameObjectEntity>();
-        goe.EntityManager.AddComponent(goe.Entity,typeof(CapturePointData));
-    }
-
-#if UNITY_EDITOR
-    [ConfigVar(Name = "debug.capture", DefaultValue = "0", Description = "Debugging capture zones")]
-    static ConfigVar debugCapture;
-    void Update()
-    {
-        foreach(var i in CapturePointReference.capturePointReferences)
+        public override void Bake(CapturePoint authoring)
         {
-            if(i.index == captureIndex && i.animator != null)
+            var entity = GetEntity(TransformUsageFlags.None);
+            AddComponent(entity, new CapturePointData
             {
-                i.animator.SetInteger("Captured", debugCapture.IntValue);
+                objectiveName = authoring.objectiveName,
+                position = GetComponent<Transform>().position,
+                radius = authoring.radius,
+                height = authoring.height,
+                captureIndex = authoring.captureIndex,
+                captureTime = authoring.captureTime,
+            });
+
+            var spawns = AddBuffer<CapturePointSpawn>(entity);
+            foreach (var spawn in authoring.spawns)
+            {
+                var spawnTransform = GetComponent<Transform>(spawn);
+                if (spawnTransform != null)
+                    spawns.Add(new CapturePointSpawn { position = spawnTransform.position, rotation = spawnTransform.rotation });
             }
         }
     }
 
+#if UNITY_EDITOR
     void OnDrawGizmos()
     {
         var position = transform.position;
@@ -60,10 +62,27 @@ public class CapturePoint : MonoBehaviour
 
 
 
+// Where a team can respawn while it holds the capture point
+public struct CapturePointSpawn : IBufferElementData
+{
+    public float3 position;
+    public quaternion rotation;
+}
+
+
+
 [Serializable]
 public struct CapturePointData : IComponentData, IReplicatedComponent
 {
-    public int foo;
+    public FixedString64Bytes objectiveName;
+    public float3 position;
+    public float radius;
+    public float height;
+    public byte captureIndex;
+    public float captureTime;
+
+    public CapturePoint.Status status;
+    public float captured;
     
     public static IReplicatedComponentSerializerFactory CreateSerializerFactory()
     {
@@ -72,34 +91,30 @@ public struct CapturePointData : IComponentData, IReplicatedComponent
     
     public void Serialize(ref SerializeContext context, ref NetworkWriter writer)
     {
-        var behaviour = context.entityManager.GetComponentObject<CapturePoint>(context.entity);
+        writer.WriteString("objectiveName", objectiveName);
 
-        writer.WriteString("objectiveName", behaviour.objectiveName);
-
-        writer.WriteByte("status", (byte)behaviour.status);
-        writer.WriteFloatQ("captured", behaviour.captured, 2);
+        writer.WriteByte("status", (byte)status);
+        writer.WriteFloatQ("captured", captured, 2);
     }
 
     public void Deserialize(ref SerializeContext context, ref NetworkReader reader)
     {
-        var behaviour = context.entityManager.GetComponentObject<CapturePoint>(context.entity);
-        
-        behaviour.objectiveName = reader.ReadString();
+        objectiveName = reader.ReadFixedString64();
 
-        behaviour.status = (CapturePoint.Status)reader.ReadByte();
-        behaviour.captured = reader.ReadFloatQ();
+        status = (CapturePoint.Status)reader.ReadByte();
+        captured = reader.ReadFloatQ();
 
         // TODO (petera) replace with proper cross scene reference system
         foreach(var i in CapturePointReference.capturePointReferences)
         {
-            if(i.index == behaviour.captureIndex && i.animator != null)
+            if(i.index == captureIndex && i.animator != null)
             {
-                int captured = 0;
-                if (behaviour.status == CapturePoint.Status.Capturing || behaviour.status == CapturePoint.Status.Contested)
-                    captured = 1;
-                else if (behaviour.status == CapturePoint.Status.Completed)
-                    captured = 2;
-                i.animator.SetInteger("Captured", captured);
+                int animatorState = 0;
+                if (status == CapturePoint.Status.Capturing || status == CapturePoint.Status.Contested)
+                    animatorState = 1;
+                else if (status == CapturePoint.Status.Completed)
+                    animatorState = 2;
+                i.animator.SetInteger("Captured", animatorState);
             }
         }
     }

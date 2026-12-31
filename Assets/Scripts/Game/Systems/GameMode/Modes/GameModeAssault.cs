@@ -28,7 +28,7 @@ public class GameModeAssault : IGameMode
         m_GameModeSystemServer = gameModeSystemServer;
 
         m_PlayersGroup = m_GameModeSystemServer.GetEntityQuery(typeof(PlayerStateData));
-        m_CapturePointGroup = m_GameModeSystemServer.GetEntityQuery(typeof(CapturePoint));
+        m_CapturePointGroup = m_GameModeSystemServer.GetEntityQuery(typeof(CapturePointData));
 
         // Create teams
         m_GameModeSystemServer.CreateTeam("Attackers");
@@ -40,20 +40,29 @@ public class GameModeAssault : IGameMode
     public void Restart()
     {
         GameDebug.Log("Restarting gamemode...");
-        var captures = m_CapturePointGroup.ToComponentArray<CapturePoint>();
+        var captures = m_CapturePointGroup.ToEntityArray(Allocator.Temp);
         for (var i = 0; i < captures.Length; i++)
         {
-            var c = captures[i];
+            ref var c = ref GetCapturePoint(captures[i]);
             GameDebug.Log("Capture " + c.objectiveName + " reset");
             c.status = CapturePoint.Status.Locked;
             c.captured = 0;
         }
         m_Phase = Phase.PreGame;
         m_GameModeSystemServer.StartGameTimer(preMatchTime, "PreMatch");
-        m_ActiveCapturePoint = null;
+        m_ActiveCapturePoint = Entity.Null;
         SelectNextCapturePoint();
     }
 
+    ref CapturePointData GetCapturePoint(Entity capturePoint)
+    {
+        return ref m_GameModeSystemServer.GetComponentRef<CapturePointData>(capturePoint);
+    }
+
+    string GetCapturePointName(Entity capturePoint)
+    {
+        return capturePoint == Entity.Null ? "none" : GetCapturePoint(capturePoint).objectiveName.ToString();
+    }
 
     public void Shutdown()
     {
@@ -89,15 +98,16 @@ public class GameModeAssault : IGameMode
                     winTeam = s_DefendTeam;
                 }
 
-                if (m_ActiveCapturePoint != null)
+                if (m_ActiveCapturePoint != Entity.Null)
                 {
                     UpdateCurrentCapturePoint();
-                    if (m_ActiveCapturePoint.status == CapturePoint.Status.Completed)
+                    ref readonly var activeCapturePoint = ref GetCapturePoint(m_ActiveCapturePoint);
+                    if (activeCapturePoint.status == CapturePoint.Status.Completed)
                     {
-                        var l = StringFormatter.Write(ref _msgBuf, 0, "{0} captured {1}. {2}/{3}", m_GameModeSystemServer.teams[s_AttackTeam].name, m_ActiveCapturePoint.objectiveName, m_NumCaptured + 1, m_NumCapturePoints);
+                        var l = StringFormatter.Write(ref _msgBuf, 0, "{0} captured {1}. {2}/{3}", m_GameModeSystemServer.teams[s_AttackTeam].name, activeCapturePoint.objectiveName, m_NumCaptured + 1, m_NumCapturePoints);
                         m_GameModeSystemServer.chatSystem.SendChatAnnouncement(new CharBufView(_msgBuf, l));
                         SelectNextCapturePoint();
-                        if (m_ActiveCapturePoint == null)
+                        if (m_ActiveCapturePoint == Entity.Null)
                         {
                             winTeam = s_AttackTeam;
                         }
@@ -187,9 +197,10 @@ public class GameModeAssault : IGameMode
         var attacking = 0;
         var defending = 0;
 
-        var capturePosition = m_ActiveCapturePoint.transform.position;
-        var defendersBasePoint = m_DefendersBasePoint == null ? Vector3.zero : m_DefendersBasePoint.transform.position;
-        var attackersBasePoint = m_AttackersBasePoint == null ? Vector3.zero : m_AttackersBasePoint.transform.position;
+        ref var activeCapturePoint = ref GetCapturePoint(m_ActiveCapturePoint);
+        var capturePosition = activeCapturePoint.position;
+        var defendersBasePoint = m_DefendersBasePoint == Entity.Null ? default : GetCapturePoint(m_DefendersBasePoint);
+        var attackersBasePoint = m_AttackersBasePoint == Entity.Null ? default : GetCapturePoint(m_AttackersBasePoint);
 
         var players = m_PlayersGroup.ToEntityArray(Allocator.Temp);
 
@@ -209,7 +220,7 @@ public class GameModeAssault : IGameMode
             var charPredictedState = m_World.GetEntityManager().GetComponentData<CharacterPredictedData>(player.controlledEntity);
             var position = charPredictedState.position;
 
-            bool insideActive = InsideCylinder(position, capturePosition, m_ActiveCapturePoint.height, m_ActiveCapturePoint.radius);
+            bool insideActive = InsideCylinder(position, capturePosition, activeCapturePoint.height, activeCapturePoint.radius);
 
             if (insideActive)
             {
@@ -221,10 +232,10 @@ public class GameModeAssault : IGameMode
 
             // Is char switch allowed?
             bool switchOk = false;
-            if(player.teamIndex == s_DefendTeam && m_DefendersBasePoint != null && InsideCylinder(position, defendersBasePoint, m_DefendersBasePoint.height, m_DefendersBasePoint.radius))
+            if(player.teamIndex == s_DefendTeam && m_DefendersBasePoint != Entity.Null && InsideCylinder(position, defendersBasePoint.position, defendersBasePoint.height, defendersBasePoint.radius))
                 switchOk = true;
 
-            if (player.teamIndex == s_AttackTeam && m_AttackersBasePoint != null && InsideCylinder(position, attackersBasePoint, m_AttackersBasePoint.height, m_AttackersBasePoint.radius))
+            if (player.teamIndex == s_AttackTeam && m_AttackersBasePoint != Entity.Null && InsideCylinder(position, attackersBasePoint.position, attackersBasePoint.height, attackersBasePoint.radius))
                 switchOk = true;
 
             foreach(var b in m_GameModeSystemServer.teamBases)
@@ -249,7 +260,7 @@ public class GameModeAssault : IGameMode
             player.displayGoal = true;
             player.goalPosition = capturePosition;
             player.goalString = player.teamIndex == s_AttackTeam ? m_ActiveCaptureMessage : m_ActiveDefendMessage;
-            player.goalCompletion = m_ActiveCapturePoint.captured;
+            player.goalCompletion = activeCapturePoint.captured;
             player.goalDefendersColor = player.teamIndex == s_AttackTeam ? (uint)Game.GameColor.Enemy : (uint)Game.GameColor.Friend;
             player.goalAttackersColor = player.teamIndex == s_AttackTeam ? (uint)Game.GameColor.Friend : (uint)Game.GameColor.Enemy;
             player.goalAttackers = (uint)attacking;
@@ -264,8 +275,8 @@ public class GameModeAssault : IGameMode
             if (attacking > 0)
             {
                 float attackMultiplier = Mathf.Sqrt(attacking); // Somewhat random sub-linear scale
-                m_ActiveCapturePoint.captured = Mathf.Clamp01(m_ActiveCapturePoint.captured + m_World.worldTime.tickInterval * attackMultiplier / m_ActiveCapturePoint.captureTime);
-                if (m_ActiveCapturePoint.captured == 1.0f)
+                activeCapturePoint.captured = Mathf.Clamp01(activeCapturePoint.captured + m_World.worldTime.tickInterval * attackMultiplier / activeCapturePoint.captureTime);
+                if (activeCapturePoint.captured == 1.0f)
                     status = CapturePoint.Status.Completed;
                 else
                     status = CapturePoint.Status.Capturing;
@@ -273,23 +284,23 @@ public class GameModeAssault : IGameMode
             else if (defending > 0)
             {
                 float defendMultiplier = Mathf.Sqrt(defending); // Somewhat random sub-linear scale
-                m_ActiveCapturePoint.captured = Mathf.Clamp01(m_ActiveCapturePoint.captured - m_World.worldTime.tickInterval * defendMultiplier / m_ActiveCapturePoint.captureTime);
+                activeCapturePoint.captured = Mathf.Clamp01(activeCapturePoint.captured - m_World.worldTime.tickInterval * defendMultiplier / activeCapturePoint.captureTime);
                 status = CapturePoint.Status.Healing;
             }
             else
                 status = CapturePoint.Status.Active;
         }
-        if (status != m_ActiveCapturePoint.status)
+        if (status != activeCapturePoint.status)
         {
-            GameDebug.Log(string.Format("Capture Point {0} switched from {1} to {2}", m_ActiveCapturePoint.name, m_ActiveCapturePoint.status.ToString(), status.ToString()));
-            m_ActiveCapturePoint.status = status;
+            GameDebug.Log(string.Format("Capture Point {0} switched from {1} to {2}", activeCapturePoint.objectiveName, activeCapturePoint.status.ToString(), status.ToString()));
+            activeCapturePoint.status = status;
         }
     }
 
-    List<CapturePoint> sortedCapturePoints = new List<CapturePoint>();
+    List<Entity> sortedCapturePoints = new List<Entity>();
     void SelectNextCapturePoint()
     {
-        var capturePoints = m_CapturePointGroup.ToComponentArray<CapturePoint>();
+        var capturePoints = m_CapturePointGroup.ToEntityArray(Allocator.Temp);
         sortedCapturePoints.Clear();
         for (var i = 0; i < capturePoints.Length; i++)
             sortedCapturePoints.Add(capturePoints[i]);
@@ -299,58 +310,63 @@ public class GameModeAssault : IGameMode
 
         // Count captured
         m_NumCaptured = 0;
-        m_DefendersBasePoint = null;
-        m_ActiveCapturePoint = null;
-        m_AttackersBasePoint = null;
+        m_DefendersBasePoint = Entity.Null;
+        m_ActiveCapturePoint = Entity.Null;
+        m_AttackersBasePoint = Entity.Null;
         foreach (var c in sortedCapturePoints)
         {
-            if (c.status == CapturePoint.Status.Completed)
+            if (GetCapturePoint(c).status == CapturePoint.Status.Completed)
             {
                 m_NumCaptured++;
                 m_AttackersBasePoint = c;
             }
             else
             {
-                if (m_ActiveCapturePoint == null)
+                if (m_ActiveCapturePoint == Entity.Null)
                     m_ActiveCapturePoint = c;
-                else if (m_DefendersBasePoint == null)
+                else if (m_DefendersBasePoint == Entity.Null)
                     m_DefendersBasePoint = c;
             }
         }
 
-        if (m_ActiveCapturePoint != null)
+        if (m_ActiveCapturePoint != Entity.Null)
         {
-            m_ActiveCapturePoint.status = CapturePoint.Status.Active;
-            m_ActiveCaptureMessage = "Attack '" + m_ActiveCapturePoint.objectiveName + "'";
-            m_ActiveDefendMessage = "Defend '" + m_ActiveCapturePoint.objectiveName + "'";
+            ref var activeCapturePoint = ref GetCapturePoint(m_ActiveCapturePoint);
+            activeCapturePoint.status = CapturePoint.Status.Active;
+            m_ActiveCaptureMessage = "Attack '" + activeCapturePoint.objectiveName + "'";
+            m_ActiveDefendMessage = "Defend '" + activeCapturePoint.objectiveName + "'";
         }
 
-        GameDebug.Log("Updated spawnpoint: " + m_ActiveCapturePoint + ":" + m_DefendersBasePoint + m_AttackersBasePoint);
+        GameDebug.Log("Updated capture points. Active: " + GetCapturePointName(m_ActiveCapturePoint) + ", defenders spawn at: " + GetCapturePointName(m_DefendersBasePoint) + ", attackers spawn at: " + GetCapturePointName(m_AttackersBasePoint));
     }
 
-    int CapturePointComparer(CapturePoint x, CapturePoint y)
+    int CapturePointComparer(Entity x, Entity y)
     {
-        return x.captureIndex.CompareTo(y.captureIndex);
+        return GetCapturePoint(x).captureIndex.CompareTo(GetCapturePoint(y).captureIndex);
     }
 
     int m_LastSpawnIdx = 0;
     public void OnPlayerRespawn(Entity playerEntity, ref Vector3 position, ref Quaternion rotation)
     {
         ref readonly var player = ref m_GameModeSystemServer.GetComponentRef<PlayerStateData>(playerEntity);
-        SpawnPoint[] spawns = null;
-        if (player.teamIndex == s_AttackTeam && m_AttackersBasePoint != null)
-            spawns = m_AttackersBasePoint.spawns;
-        else if (player.teamIndex == s_DefendTeam && m_DefendersBasePoint != null)
-            spawns = m_DefendersBasePoint.spawns;
+        var basePoint = Entity.Null;
+        if (player.teamIndex == s_AttackTeam)
+            basePoint = m_AttackersBasePoint;
+        else if (player.teamIndex == s_DefendTeam)
+            basePoint = m_DefendersBasePoint;
+
+        DynamicBuffer<CapturePointSpawn> spawns = default;
+        if (basePoint != Entity.Null)
+            spawns = m_World.GetEntityManager().GetBuffer<CapturePointSpawn>(basePoint, true);
 
         // Spawn at capture point if possible
-        if (spawns != null && spawns.Length > 0)
+        if (spawns.IsCreated && spawns.Length > 0)
         {
             int l = spawns.Length;
             m_LastSpawnIdx = (m_LastSpawnIdx + 1) % l;
             var spawn = spawns[m_LastSpawnIdx];
-            position = spawn.transform.position;
-            rotation = spawn.transform.rotation;
+            position = spawn.position;
+            rotation = spawn.rotation;
         }
         else
         {
@@ -369,9 +385,9 @@ public class GameModeAssault : IGameMode
     }
 
     Phase m_Phase;
-    CapturePoint m_ActiveCapturePoint;
-    CapturePoint m_AttackersBasePoint;
-    CapturePoint m_DefendersBasePoint;
+    Entity m_ActiveCapturePoint;       // These have CapturePointData
+    Entity m_AttackersBasePoint;
+    Entity m_DefendersBasePoint;
     string m_ActiveCaptureMessage;
     string m_ActiveDefendMessage;
     int m_NumCaptured;

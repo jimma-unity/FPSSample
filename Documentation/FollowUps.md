@@ -39,18 +39,18 @@ Add new items as they come up; delete them when done or decided against.
 
 - **Second `preview` in one Play session: fixed for barrels and SubScenes (2026-12-29).** Plain Play, then `boot`, then `preview` keeps the open scenes but replaces the ECS world, and anything registered only in `OnEnable` is then missing.
   - Fixed: barrels lost their `DamageEvent` buffer, which froze the loops. `HitCollisionOwner` now adds it through `IEntitySetup`, which `GameObjectEntity` calls each time it creates the entity.
-  - Fixed: SubScenes weren't registered with the new world, so there were no baked spawn points and the character fell out of the level from (0, 0.2, 0). `LevelManager.AreSubScenesLoaded` registers them again.
+  - Fixed: SubScenes weren't registered with the new world, so there were no baked spawn points and the character fell out of the level from (0, 0.2, 0). `LevelManager.AreSubScenesLoaded` registers them again. An open SubScene is baked after that, so it now waits for it too (2026-12-31); before, its entities got no network id.
   - Fixed: the barrels' colliders kept pointing to their old entity (`HitCollision.owner`), so a barrel exploding next to another one froze the loops. `DestructiblePropPresentation` now sets the link in `SetupEntity`.
-  - Same pattern, not checked: `CapturePoint` and `Character` also use their entity in `OnEnable`.
+  - Same pattern, not checked: `Character` also uses its entity in `OnEnable`.
 
 - **In the Editor, starting a game loop while another runs fails.** `client localhost` during preview throws `Attempting to add system 'DestroyDespawning' which has already been added to world` from the `GameWorld` constructor, and `Game` falls back to no loop at all. The Editor allows several loops at once, but every `GameWorld` uses the one default ECS world. Workaround: run `boot` first, or repeat the command once the loops are gone. Found 2026-12-29.
 
-- **SubScenes: the home-base spawn points of all three levels are baked (2026-12-29), capture-point spawns are not.** They live in `<level>_Entities.unity`. The capture-point spawns (team -1) still use `SpawnPoint` GameObjects, so `GameModeSystemServer.GetRandomSpawnTransform` and `PreviewGameMode.FindSpawnTransform` read both kinds. The home-base lookup no longer needs the GameObject path for these levels; keep it only if new levels may place `SpawnPoint` outside a SubScene. The capture-point spawns have to wait until `CapturePoint` is baked, because its `spawns` array references them.
+- **SubScenes: all spawn points and capture points of the three levels are baked.** They live in `<level>_Entities.unity`: home-base spawns since 2026-12-29, capture points with their spawns since 2026-12-31 (`CapturePointData`, `CapturePointSpawn`). `GameModeSystemServer.GetRandomSpawnTransform` and `PreviewGameMode.FindSpawnTransform` still also look for `SpawnPoint` GameObjects, and `Spawnpoint.prefab` still has a `GameObjectEntity`. No level needs either any more, so both can go.
   - Server camera spots are baked too (2026-12-29). `ServerCameraSystem` reads only the baked `ServerCameraSpotData`, so a `ServerCameraSpot` placed outside a SubScene has no effect.
-  - Next candidates: `DamageArea` (15; needs a box check instead of PhysX triggers; 6 of them sit inside elevator and furnace objects), then `CapturePoint` with its spawns (needs network ids for baked scene entities). `Spin`, teleporters and barrels need entity rendering, which the project doesn't have.
+  - Next candidates: `DamageArea` (15; needs a box check instead of PhysX triggers; 6 of them sit inside elevator and furnace objects). `Spin`, teleporters and barrels need entity rendering, which the project doesn't have.
   - `debug.servercam_shots` can overwrite its own files at low frame rates, because several shots fall in one frame and get the same name.
   - Levels ship as AssetBundles, which needs two workarounds: `LevelSubSceneBuildAdditions` adds the levels' SubScenes to the player build, and `LevelManager.RestoreSubSceneReference` repairs the SubScene reference that the Editor clears when a level comes from a bundle. Both can go if levels move into the player build.
-  - A SubScene that fails to load logs `SubScene failed to load` and does not block the level. Players then spawn at (0, 0.2, 0).
+  - A SubScene that fails to load logs `SubScene failed to load` and does not block the level. Players then spawn at (0, 0.2, 0). In `Level_00` and `Level_01` the capture points are missing too, so the network ids of the other scene objects no longer match between server and client.
 
 
 ## Removing GameObjectEntity
@@ -59,10 +59,9 @@ Goal: get rid of it. `ComponentDataProxy` is already gone (2026-12-30): a MonoBe
 - Converted (2026-12-29): `HitCollisionOwner`, and the character's `CharacterPredicted`, `CharacterReplicated`, `CharacterInterpolated`, `HealthState`, `DamageHistory` and `RagdollState` (`Character.SetupEntity` adds their data).
 - Converted (2026-12-30): `UserCommandComponent` (added by `Character` and `SpectatorCam`), `DestructablePropReplicatedState` (added by `DestructiblePropPresentation`), `SpectatorCam`, `Movable` and `TeleporterPresentation`. The unused `PresentationOwner` proxy is deleted. `ReplicatedEntity` was the last one. It still saves the prefab's `assetGuid` in `m_SerializedData`, and the scene objects' `netID`.
 - `GameMode` is a pure entity since 2026-12-30: `GameModeEntityFactory` creates it with `GameModeData`, and the prefab is gone. Strings are `FixedString64Bytes` (61 bytes of UTF-8), sent without allocating by `NetworkWriter.WriteString(name, FixedString64Bytes)` and `NetworkReader.ReadFixedString64()`.
-- `PlayerState` is a pure entity too since 2026-12-30: `PlayerStateEntityFactory` creates it with `PlayerStateData` and `PlayerCharacterControl`, and the prefab is gone. Game code holds the player's `Entity` (`ClientInfo.player`, `LocalPlayer.playerEntity`). Next: `CapturePoint` baked into the SubScenes.
+- `PlayerState` is a pure entity too since 2026-12-30: `PlayerStateEntityFactory` creates it with `PlayerStateData` and `PlayerCharacterControl`, and the prefab is gone. Game code holds the player's `Entity` (`ClientInfo.player`, `LocalPlayer.playerEntity`). `CapturePoint` is authoring only since 2026-12-31 and gets baked.
 - Player names and other text from users must be copied with `CopyFromTruncated`; assigning a longer string to a FixedString throws.
 - `GameModeSystemServer.GetComponentRef<T>` gives direct access to component data. Don't use the reference after a structural change.
-- `CapturePoint`'s `debug.capture` code runs every frame in the Editor and sets the capture animation to 0 by default, so the animation probably never shows with the Editor as client. Not checked.
 - To despawn, call `GameWorld.RequestDespawn(entity)`, which also removes the GameObject.
 - Keep prefab values with `[FormerlySerializedAs("m_SerializedData")]`, and rebuild every bundle that contains the prefab.
 
@@ -80,7 +79,7 @@ Spike done 2026-12-15 on `Spin`, and it works. `ECS/ManagedRef.cs` adds `Managed
 Converted so far: `Spin`, and since 2026-12-29 `Fan`, `Twist` and `TranslateScale`. `InitializeComponentGroupSystem` and `DeinitializeComponentGroupSystem` now ask `ManagedRefTypes.GetComponentType<T>()` which component to query, so they work with both converted and unconverted types. `InitializeComponentSystem<T>` still reads managed components.
 This is a hard requirement for Unity 7: managed component access gives warnings in 6.6, compile errors in 6.7, and is removed in 7.0. Do small types first, and `Character` last.
 
-`EntityQuery.ToComponentArray<T>` goes the same way as `GetComponentObject`: using it is a compile error from 6.7, and 7.0 no longer has it. There's no direct replacement in 7.0, so use `ToComponentDataArray` on plain components, or `ToEntityArray` and look up each object through its reference. 14 calls left, counted 2026-12-31 (checked in the 6.7.0f1 and 7.0.0b2 packages).
+`EntityQuery.ToComponentArray<T>` goes the same way as `GetComponentObject`: using it is a compile error from 6.7, and 7.0 no longer has it. There's no direct replacement in 7.0, so use `ToComponentDataArray` on plain components, or `ToEntityArray` and look up each object through its reference. 12 calls left, counted 2026-12-31 (checked in the 6.7.0f1 and 7.0.0b2 packages).
 
 **Revisit `ManagedRef` when moving to 6.7 or 7.0, and remove it entirely if possible.** It's a stopgap for 6000.3. Checked 2026-12-30 by reading the 6.7.0f1 and 7.0.0b2 packages; nothing was run.
 - **GameObjects having entities doesn't replace it.** In 7.0, `GameObject.GetEntity()` replaces what `GameObjectEntity` does. But 7.0 doesn't allow `UnityEngine.Object` types on entities or in queries, so a system still needs a component that points to the MonoBehaviour.
@@ -101,6 +100,7 @@ Assessed 2026-12-15 by static inventory only, not yet run. Without a domain relo
 ## Small bugs
 
 - **`spawnbox` stops the server.** `movableBoxPrototype` has never been assigned on `Game.prefab`, so `MovableSystemServer.Update` gets an exception. In a player, any connected client can trigger it with `runatserver "spawnbox 1"`. Assigning `MovableCube.prefab` fixes it (it works when set at runtime, and the box is already in the registry), or remove the command. Found 2026-12-30.
+- `DamageEvent buffer full. Damage skipped` on clients (seen in the client log on 2026-12-30 and 2026-12-31): clients also run `HandleProjectileMovementCollisionQuery` for their predicted projectiles, which adds `DamageEvent`s, but only the server and preview loops run `HandleDamage`, which empties the buffer. It fills up on the client and then logs an error for every further hit. Damage is decided on the server, so it should only be log noise. The 2019 code has the same gap. Likely fix: only add the event on the server and in preview.
 
 ## GC / CPU
 

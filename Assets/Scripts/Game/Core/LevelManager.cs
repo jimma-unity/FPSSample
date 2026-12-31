@@ -201,9 +201,14 @@ public class LevelManager
                 subScene.enabled = true;
             }
 #if UNITY_EDITOR
-            // A SubScene that is open for editing is baked live and never reports as loaded
+            // A SubScene that is open for editing is baked live and never reports as loaded, but gets its section when it's
+            // ready. Unity always bakes open SubScenes in Play mode
             if (subScene.IsLoaded)
+            {
+                if (!world.EntityManager.HasBuffer<ResolvedSectionEntity>(SceneSystem.GetSceneEntity(world.Unmanaged, subScene.SceneGUID)))
+                    return false;
                 continue;
+            }
 #endif
             var sceneEntity = SceneSystem.GetSceneEntity(world.Unmanaged, subScene.SceneGUID);
             var state = SceneSystem.GetSceneStreamingState(world.Unmanaged, sceneEntity);
@@ -214,7 +219,7 @@ public class LevelManager
         }
 
         foreach (var message in failed)
-            GameDebug.LogError("SubScene failed to load: " + message);
+            GameDebug.LogError("SubScene failed to load. Its replicated entities are missing, so network ids will not match between server and client: " + message);
         return true;
     }
 
