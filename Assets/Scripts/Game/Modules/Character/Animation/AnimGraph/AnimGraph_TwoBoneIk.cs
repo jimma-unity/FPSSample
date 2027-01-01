@@ -13,8 +13,8 @@ public class AnimGraph_TwoBoneIk : AnimGraphAsset
     public override IAnimGraphInstance Instatiate(EntityManager entityManager, Entity owner, PlayableGraph graph,
         Entity animStateOwner)
     {
-        var animator = entityManager.GetComponentObject<Animator>(owner);
-        var skeleton = entityManager.GetComponentObject<Skeleton>(owner);
+        var animator = entityManager.GetComponentData<ManagedRef<Animator>>(owner).Value.Value;
+        var skeleton = entityManager.GetComponentData<ManagedRef<Skeleton>>(owner).Value.Value;
         return new TwoBoneIkAnimNode(animator, skeleton, graph, this);
     }
     

@@ -35,6 +35,8 @@ public static class ManagedRefTypes
     // Built once and never modified, so it carries no state between Play sessions
     static readonly Dictionary<Type, Binding> s_Bindings = new Dictionary<Type, Binding>
     {
+        { typeof(Animator), new Binding<Animator>() },
+        { typeof(AnimStateController), new Binding<AnimStateController>() },
         { typeof(CharacterPresentationSetup), new Binding<CharacterPresentationSetup>() },
         { typeof(ClientProjectile), new Binding<ClientProjectile>() },
         { typeof(DestructibleProp), new Binding<DestructibleProp>() },
@@ -46,6 +48,7 @@ public static class ManagedRefTypes
         { typeof(PlayerCamera), new Binding<PlayerCamera>() },
         { typeof(ReplicatedEntity), new Binding<ReplicatedEntity>() },
         { typeof(RobotWeaponA), new Binding<RobotWeaponA>() },
+        { typeof(Skeleton), new Binding<Skeleton>() },
         { typeof(Spin), new Binding<Spin>() },
         { typeof(TerraformerWeaponA), new Binding<TerraformerWeaponA>() },
         { typeof(TranslateScale), new Binding<TranslateScale>() },

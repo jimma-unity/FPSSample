@@ -79,11 +79,11 @@ public class AnimGraph_Stand : AnimGraphAsset
             m_Owner = owner;
             m_AnimStateOwner = animStateOwner;
 
-            GameDebug.Assert(entityManager.HasComponent<Animator>(owner), "Owner has no Animator component");
-            var animator = entityManager.GetComponentObject<Animator>(owner);
+            GameDebug.Assert(entityManager.HasComponent<ManagedRef<Animator>>(owner), "Owner has no Animator component");
+            var animator = entityManager.GetComponentData<ManagedRef<Animator>>(owner).Value.Value;
 
-            GameDebug.Assert(entityManager.HasComponent<Skeleton>(owner), "Owner has no Skeleton component");
-            var skeleton = entityManager.GetComponentObject<Skeleton>(owner);
+            GameDebug.Assert(entityManager.HasComponent<ManagedRef<Skeleton>>(owner), "Owner has no Skeleton component");
+            var skeleton = entityManager.GetComponentData<ManagedRef<Skeleton>>(owner).Value.Value;
 
             GameDebug.Assert(entityManager.HasComponent<CharacterPredictedData>(m_AnimStateOwner),"Owner has no CharPredictedState component");
 

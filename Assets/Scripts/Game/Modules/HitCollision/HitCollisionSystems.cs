@@ -60,7 +60,7 @@ public partial class HandleHitCollisionSpawning : InitializeComponentGroupSystem
                 var colliderParentBone = sourceCollider.transform.parent;
                 if (externalSetup)
                 {
-                    var skeleton = EntityManager.GetComponentObject<Skeleton>(hitCollisionEntity);
+                    var skeleton = EntityManager.GetComponentData<ManagedRef<Skeleton>>(hitCollisionEntity).Value.Value;
                     var ownerBoneIndex = skeleton.GetBoneIndex(colliderParentBone.name);
                     colliderParentBone = skeleton.bones[ownerBoneIndex];
                 }

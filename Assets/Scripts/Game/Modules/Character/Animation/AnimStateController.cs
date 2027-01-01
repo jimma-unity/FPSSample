@@ -23,7 +23,7 @@ public class AnimStateController : MonoBehaviour
 
     public void Initialize(EntityManager entityManager, Entity owner, Entity character)
     {
-        m_Animator = entityManager.GetComponentObject<Animator>(owner);
+        m_Animator = entityManager.GetComponentData<ManagedRef<Animator>>(owner).Value.Value;
 
         m_Animator.fireEvents = fireAnimationEvents;
         
@@ -86,17 +86,19 @@ public class AnimStateController : MonoBehaviour
 }
 
 [DisableAutoCreation]
-public partial class HandleAnimStateCtrlSpawn : InitializeComponentSystem<AnimStateController>
+public partial class HandleAnimStateCtrlSpawn : InitializeComponentDataSystem<ManagedRef<AnimStateController>, HandleAnimStateCtrlSpawn.Initialized>
 {
+    public struct Initialized : IComponentData {}
+
     public HandleAnimStateCtrlSpawn(GameWorld world)
         : base(world) { }
     
-    protected override void Initialize(Entity entity, AnimStateController component)
+    protected override void Initialize(Entity entity, ManagedRef<AnimStateController> component)
     {
 
         var charPresentation = EntityManager.GetComponentData<CharacterPresentationData>(entity);
         
-        component.Initialize(EntityManager, entity, charPresentation.character);
+        component.Value.Value.Initialize(EntityManager, entity, charPresentation.character);
     }
 }
 
@@ -109,11 +111,11 @@ public partial class HandleAnimStateCtrlDespawn : BaseComponentSystem
     protected override void OnUpdate()
     {
         // Deinitialize only tears down the PlayableGraph (no structural changes), so iterate the query directly
-        foreach (var animStateCtrl in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<AnimStateController>>()
+        foreach (var animStateCtrlRO in
+                 SystemAPI.Query<RefRO<ManagedRef<AnimStateController>>>()
                      .WithAll<DespawningEntity>())
         {
-            animStateCtrl.Value.Deinitialize();
+            animStateCtrlRO.ValueRO.Value.Value.Deinitialize();
         }
     }
 }

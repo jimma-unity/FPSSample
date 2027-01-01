@@ -249,7 +249,7 @@ public partial class UpdateCharPresentationState : BaseComponentSystem
             // TODO (mogensh) perhaps we should not call presentation, but make system that updates presentation (and reads anim state)
             // Update presentationstate animstatecontroller
             var presentation = SystemAPI.GetComponent<CharacterData>(entity).presentation;
-            var animStateCtrl = EntityManager.GetComponentObject<AnimStateController>(presentation);
+            var animStateCtrl = SystemAPI.GetComponent<ManagedRef<AnimStateController>>(presentation).Value.Value;
             animStateCtrl.UpdatePresentationState(m_world.worldTime, deltaTime);
 
             if (charPredictedState.locoState == CharacterPredictedData.LocoState.GroundMove)
@@ -346,12 +346,12 @@ public partial class ApplyPresentationState : BaseComponentSystem
     protected override void OnUpdate()
     {
         var deltaTime = m_world.frameDuration;
-        foreach (var animStateCtrlC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<AnimStateController>>()
+        foreach (var animStateCtrlRO in
+                 SystemAPI.Query<RefRO<ManagedRef<AnimStateController>>>()
                      .WithAll<CharacterPresentationData>()
                      .WithNone<DespawningEntity>())
         {
-            var animStateCtrl = animStateCtrlC.Value;
+            var animStateCtrl = animStateCtrlRO.ValueRO.Value.Value;
             animStateCtrl.ApplyPresentationState(m_world.worldTime, deltaTime);
         }
     }
