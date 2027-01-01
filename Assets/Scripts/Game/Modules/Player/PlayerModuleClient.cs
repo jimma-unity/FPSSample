@@ -156,6 +156,10 @@ public class PlayerModuleClient
     {
         localPlayer.command.checkTick = tick;
 
+        // If the client's clock was set back, the commands up to the new tick are still valid. Prediction needs them
+        if (tick < localPlayer.commandBuffer.LastTick() && localPlayer.commandBuffer.IsValidTick(tick))
+            localPlayer.commandBuffer.RemoveNewerThan(tick);
+
         var lastBufferTick = localPlayer.commandBuffer.LastTick();
         if (tick != lastBufferTick && tick != lastBufferTick + 1)
         {

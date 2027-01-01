@@ -395,7 +395,8 @@ public class ClientGameWorld
             resetTime = true;
         }
 
-        if (!resetTime && m_PredictedTime.tick > preferredTick + 6)
+        // Setting the clock back also moves the player back, so only do it if slowing down would take too long
+        if (!resetTime && m_PredictedTime.tick > preferredTick + 16)
         {
             GameDebug.Log(string.Format("Client hard slowdown ... "));
             resetTime = true;
@@ -420,10 +421,13 @@ public class ClientGameWorld
 
             if (bufferedCommands > preferredBufferedCommandCount)
                 frameTimeScale = 0.99f;
+
+            if (m_PredictedTime.tick > preferredTick + 6)
+                frameTimeScale = 0.9f;
         }
 
         // Increment interpolation time
-        m_RenderTime.AddDuration(frameDuration * frameTimeScale);
+        m_RenderTime.AddDuration(frameDuration * Mathf.Max(frameTimeScale, 0.99f));
 
         // Force interp time to not exeede server time
         if (m_RenderTime.tick >= m_NetworkClient.serverTime)

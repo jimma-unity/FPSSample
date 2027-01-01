@@ -20,6 +20,13 @@
         m_Size = 0;
     }
 
+    // tick has to be valid
+    public void RemoveNewerThan(int tick)
+    {
+        m_Size -= m_Tick - tick;
+        m_Tick = tick;
+    }
+
     public bool TryGetValue(int tick, ref T result)
     {
         if (IsValidTick(tick))
