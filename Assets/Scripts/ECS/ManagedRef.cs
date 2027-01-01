@@ -12,7 +12,7 @@ public struct ManagedRef<T> : IComponentData where T : UnityEngine.Object
     public UnityObjectRef<T> Value;
 }
 
-// MonoBehaviour types that GameObjectEntity exposes to ECS as ManagedRef<T> instead of as a managed component.
+// Component types that GameObjectEntity exposes to ECS as ManagedRef<T>. Types that are not listed stay invisible to ECS.
 // Every entry also needs [assembly: RegisterGenericComponentType(typeof(ManagedRef<T>))] in ComponentRegistration.cs.
 public static class ManagedRefTypes
 {
@@ -60,10 +60,16 @@ public static class ManagedRefTypes
         return s_Bindings.TryGetValue(componentType, out binding);
     }
 
-    // The component type that entities carry for a MonoBehaviour: ManagedRef<T> if it's migrated, otherwise T itself.
-    // Plain components are returned as they are
+    // The component type that entities carry for T: ManagedRef<T> for a Unity component, T itself for a plain component
     public static ComponentType GetComponentType<T>()
     {
-        return TryGet(typeof(T), out var binding) ? binding.ComponentType : ComponentType.ReadWrite<T>();
+        if (TryGet(typeof(T), out var binding))
+            return binding.ComponentType;
+
+        // Entities never have it, so a query would silently find nothing
+        if (typeof(UnityEngine.Object).IsAssignableFrom(typeof(T)))
+            throw new ArgumentException(typeof(T).Name + " has no binding in ManagedRefTypes");
+
+        return ComponentType.ReadWrite<T>();
     }
 }

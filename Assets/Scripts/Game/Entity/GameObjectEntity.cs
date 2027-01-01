@@ -1,8 +1,5 @@
-using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Unity.Entities;
-using Unity.Entities.Conversion;
 using UnityEngine;
 using Unity.Collections;
 
@@ -100,121 +97,66 @@ namespace Unity.Entities
             m_World = null;
             m_Entity = Entity.Null;
         }
-        
-        private static readonly MethodInfo SetComponentObjectMethod = typeof(EntityManager).GetMethod(
-            "SetComponentObject",
-            BindingFlags.NonPublic | BindingFlags.Instance
-        );
 
-        /////////////// JAPA
-        internal static unsafe Entity CreateGameObjectEntity(EntityManager entityManager, GameObject gameObject,
-            List<UnityEngine.Component> componentsCache)
+        // Components with a binding in ManagedRefTypes are attached to the entity as ManagedRef<T>. Scripts that
+        // implement IEntitySetup add their own data. Other components are not visible to ECS
+        static Entity CreateGameObjectEntity(EntityManager entityManager, GameObject gameObject, List<Component> components)
         {
-            var componentTypes = new NativeArray<ComponentType>(128, Allocator.TempJob); //stackalloc ComponentType[128];
-            if (!gameObject.GetComponents(componentTypes, 128, componentsCache))
+            GetEnabledComponents(gameObject, components);
+
+            var componentTypes = new NativeList<ComponentType>(components.Count, Allocator.Temp);
+            foreach (var component in components)
             {
-                componentTypes.Dispose();
-                return Entity.Null;
+                if (ManagedRefTypes.TryGet(component.GetType(), out var binding))
+                    componentTypes.Add(binding.ComponentType);
             }
-            
-            ReadOnlySpan<ComponentType> componentTypesSpan= componentTypes.GetSubArray(0, componentsCache.Count).AsReadOnlySpan();
 
-            EntityArchetype archetype = entityManager.CreateArchetype(componentTypesSpan);
+            var entity = entityManager.CreateEntity(entityManager.CreateArchetype(componentTypes.AsArray()));
+            componentTypes.Dispose();
 
-            var entity = entityManager.CreateEntity(archetype);
-
-            for (var i = 0; i != componentsCache.Count; i++)
+            foreach (var component in components)
             {
-                var com = componentsCache[i];
-                if (com != null && ManagedRefTypes.TryGet(com.GetType(), out var binding))
-                {
-                    binding.Set(entityManager, entity, com);
-                }
-                else if (com != null)
-                {
-                    if (SetComponentObjectMethod == null)
-                        throw new Exception("SetComponentObject not found!");
-
-                    SetComponentObjectMethod.Invoke(entityManager, new object[] { entity, componentTypes[i], com });
-                }
+                if (ManagedRefTypes.TryGet(component.GetType(), out var binding))
+                    binding.Set(entityManager, entity, component);
             }
 
             // After the loop above, so that all other components are in place
-            for (var i = 0; i != componentsCache.Count; i++)
+            foreach (var component in components)
             {
-                if (componentsCache[i] is IEntitySetup setup)
+                if (component is IEntitySetup setup)
                     setup.SetupEntity(entityManager, entity);
             }
 
-            componentTypes.Dispose();
             return entity;
         }
-    }
 
-    static class UnityEngineExtensions
-    {
-        public static unsafe bool GetComponents(this GameObject @this, NativeArray<ComponentType> componentTypes,
-            int maxComponentTypes, List<Component> componentsCache)
+        // Leaves out disabled scripts, and all but the first component of each type
+        static void GetEnabledComponents(GameObject gameObject, List<Component> components)
         {
-            int outputIndex = 0;
-            @this.GetComponents(componentsCache);
+            gameObject.GetComponents(components);
 
-            if (maxComponentTypes < componentsCache.Count)
+            var count = 0;
+            for (var i = 0; i < components.Count; i++)
             {
-                Debug.LogWarning($"Too many components on {@this.name}", @this);
-                return false;
-            }
-
-            for (var i = 0; i != componentsCache.Count; i++)
-            {
-                var component = componentsCache[i];
-
+                var component = components[i];
                 if (component == null)
-                    Debug.LogWarning($"The referenced script is missing on {@this.name}", @this);
-                else if (!component.IsComponentDisabled() && !(component is GameObjectEntity))
                 {
-                    ComponentType componentType;
-                    if (ManagedRefTypes.TryGet(component.GetType(), out var binding))
-                        componentType = binding.ComponentType;
-                    else
-                        componentType = component.GetType();
-                    var isUniqueType = true;
-                    for (var j = 0; j < outputIndex; ++j)
-                    {
-                        if (componentTypes[j].Equals(componentType))
-                        {
-                            isUniqueType = false;
-                            break;
-                        }
-                    }
-
-                    if (!isUniqueType)
-                        continue;
-
-                    componentsCache[outputIndex] = component;
-                    componentTypes[outputIndex] = componentType;
-
-                    outputIndex++;
+                    Debug.LogWarning($"The referenced script is missing on {gameObject.name}", gameObject);
+                    continue;
                 }
+
+                if (component is GameObjectEntity || component is Behaviour { enabled: false })
+                    continue;
+
+                var isFirst = true;
+                for (var j = 0; j < count; j++)
+                    isFirst &= components[j].GetType() != component.GetType();
+
+                if (isFirst)
+                    components[count++] = component;
             }
 
-            componentsCache.RemoveRange(outputIndex, componentsCache.Count - outputIndex);
-            return true;
-        }
-
-        public static bool IsComponentDisabled(this Component @this)
-        {
-            switch (@this)
-            {
-                case Renderer r: return !r.enabled;
-#if LEGACY_PHYSICS
-                case Collider  c: return !c.enabled;
-#endif
-                case LODGroup l: return !l.enabled;
-                case Behaviour b: return !b.enabled;
-            }
-
-            return false;
+            components.RemoveRange(count, components.Count - count);
         }
     }
 }
