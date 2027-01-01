@@ -449,7 +449,7 @@ Material:
     - _HeightCenter0: 0.5
     - _HeightCenter1: 0.5
     - _HeightCenter2: 0.5
-    - _HeightCenter3: 0.48
+    - _HeightCenter3: 0.48000002
     - _HeightMapParametrization0: 0
     - _HeightMapParametrization1: 0
     - _HeightMapParametrization2: 0
