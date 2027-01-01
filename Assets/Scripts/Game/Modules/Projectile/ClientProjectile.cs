@@ -4,8 +4,28 @@ using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.VFX;
 
+// The state of one flight. Client projectiles are pooled: activating one creates a new entity, so this starts empty each time
+public struct ClientProjectileData : IComponentData
+{
+    public Entity projectile;
+    public bool impacted;
+    public float roll;
+    public float3 startOffset;
+    public float offsetScale;
+
+    public void SetMuzzlePosition(in ProjectileData projectileData, float3 muzzlePos)
+    {
+        var dir = Vector3.Normalize(projectileData.endPos - projectileData.startPos);
+        var deltaPos = muzzlePos - projectileData.startPos;
+        var invQ = Quaternion.Inverse(Quaternion.LookRotation(dir));
+
+        startOffset = invQ * deltaPos;
+        offsetScale = 1;
+    }
+}
+
 [ClientOnlyComponent]
-public class ClientProjectile : MonoBehaviour
+public class ClientProjectile : MonoBehaviour, IEntitySetup
 {
     // Settings
     public GameObject shellRoot;
@@ -16,21 +36,14 @@ public class ClientProjectile : MonoBehaviour
     public SoundSystem.SoundHandle m_ThrustSoundHandle;
     public SpatialEffectTypeDefinition impactEffect;
     
-    // State
+    // Belongs to the pooled object, so it's kept between flights
     public bool IsVisible { get { return m_isVisible == 1; } }
-    [NonSerialized] public Entity projectile;
-    [NonSerialized] public bool impacted;
-    [NonSerialized] public float roll;
-    [NonSerialized] public Vector3 startOffset;
-    [NonSerialized] public float offsetScale;
-    
     [NonSerialized] public int poolIndex;
     [NonSerialized] public int bufferIndex;
 
-    public void Reset()
+    public void SetupEntity(EntityManager entityManager, Entity entity)
     {
-        projectile = Entity.Null;
-        impacted = false;
+        entityManager.AddComponentData(entity, new ClientProjectileData());
     }
     
     public void SetVisible(bool isVisible)
@@ -65,22 +78,6 @@ public class ClientProjectile : MonoBehaviour
             light.enabled = isVisible;
     }
 
-    public void SetMuzzlePosition(EntityManager entityManager, float3 muzzlePos)
-    {
-        if(ProjectileModuleClient.logInfo.IntValue > 1)
-            GameDebug.Log("SetMuzzlePosition clientprojectile:" + name + " projectile:" + projectile);
-        
-        var projectileData = entityManager.GetComponentData<ProjectileData>(projectile);
-
-        var dir = Vector3.Normalize(projectileData.endPos - projectileData.startPos);
-        var deltaPos = muzzlePos - projectileData.startPos;
-        var q = Quaternion.LookRotation(dir);
-        var invQ = Quaternion.Inverse(q);
-
-        startOffset = invQ * deltaPos;
-        offsetScale = 1;
-    }
-    
     void StopAllEffects(GameObject root)
     {
         VisualEffect[] effects = root.GetComponentsInChildren<VisualEffect>();

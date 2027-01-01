@@ -22,12 +22,12 @@ public partial class HandleHitCollisionSpawning : InitializeComponentGroupSystem
     protected override void Initialize(ref EntityQuery group)
     {
         // We copy to list of incoming hitcollisions as it is not allowed to add entities while iterating componentarray 
-        var hitCollisionArray = group.ToComponentArray<HitCollisionHistory>();
+        var hitCollisionArray = group.ToComponentDataArray<ManagedRef<HitCollisionHistory>>(Allocator.Temp);
         var hitCollisionEntityArray = group.ToEntityArray(Allocator.TempJob);
         
         for (var iHitColl = 0; iHitColl < hitCollisionArray.Length; iHitColl++)
         {
-            var hitCollision = hitCollisionArray[iHitColl];
+            var hitCollision = hitCollisionArray[iHitColl].Value.Value;
             var hitCollisionEntity = hitCollisionEntityArray[iHitColl];
             
             var externalSetup = hitCollision.settings.collisionSetup != null;
@@ -138,11 +138,11 @@ public partial class HandleHitCollisionDespawning : DeinitializeComponentGroupSy
 
     protected override void Deinitialize(ref EntityQuery group)
     {
-        var hitCollHistoryArray = group.ToComponentArray<HitCollisionHistory>();
+        var hitCollHistoryArray = group.ToComponentDataArray<ManagedRef<HitCollisionHistory>>(Allocator.Temp);
 
         for (var i = 0; i < hitCollHistoryArray.Length; i++)
         {
-            var hitCollHistory = hitCollHistoryArray[i];
+            var hitCollHistory = hitCollHistoryArray[i].Value.Value;
     
             if(hitCollHistory.collisiderParents.isCreated)
                 hitCollHistory.collisiderParents.Dispose();
@@ -160,12 +160,12 @@ public partial class StoreColliderStates : BaseComponentSystem
     {
         var sampleTick = m_world.worldTime.tick;
 
-        foreach (var (hitColliderHistC, entity) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<HitCollisionHistory>>()
+        foreach (var (hitColliderHistRef, entity) in
+                 SystemAPI.Query<RefRO<ManagedRef<HitCollisionHistory>>>()
                      .WithNone<DespawningEntity>()
                      .WithEntityAccess())
         {
-            var hitColliderHist = hitColliderHistC.Value;
+            var hitColliderHist = hitColliderHistRef.ValueRO.Value.Value;
 
             HitCollisionData.StoreBones(EntityManager, entity, hitColliderHist.collisiderParents, sampleTick);
 

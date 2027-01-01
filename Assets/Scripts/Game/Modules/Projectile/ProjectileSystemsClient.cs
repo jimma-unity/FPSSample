@@ -114,20 +114,20 @@ public partial class HandleClientProjectileRequests : BaseComponentSystem
 
 class ProjectilesSystemsClient
 {
-    public static void Update(GameWorld world, EntityCommandBuffer commandBuffer, ClientProjectile clientProjectile)
+    public static void Update(GameWorld world, EntityCommandBuffer commandBuffer, ClientProjectile clientProjectile, ref ClientProjectileData data)
     {
         var deltaTime = world.frameDuration;
-        if (clientProjectile.impacted)
+        if (data.impacted)
             return;
         
         // When projectile disappears we hide clientprojectile
-        if (clientProjectile.projectile == Entity.Null)
+        if (data.projectile == Entity.Null)
         {
             clientProjectile.SetVisible(false);
             return;
         }
 
-        var projectileData = world.GetEntityManager().GetComponentData<ProjectileData>(clientProjectile.projectile);
+        var projectileData = world.GetEntityManager().GetComponentData<ProjectileData>(data.projectile);
         var aliveDuration = world.worldTime.DurationSinceTick(projectileData.startTick);
 
         // Interpolation delay can cause projectiles to be spawned before they should be shown.  
@@ -149,15 +149,15 @@ class ProjectilesSystemsClient
         var rot = Quaternion.LookRotation(dir);
 
         var worldOffset = Vector3.zero;
-        if (clientProjectile.offsetScale > 0.0f)
+        if (data.offsetScale > 0.0f)
         {
-            clientProjectile.offsetScale -= deltaTime / clientProjectile.offsetScaleDuration;       
-            worldOffset = rot * clientProjectile.startOffset * clientProjectile.offsetScale;
+            data.offsetScale -= deltaTime / clientProjectile.offsetScaleDuration;       
+            worldOffset = rot * data.startOffset * data.offsetScale;
         }
 
-        if (projectileData.impacted == 1 && !clientProjectile.impacted)
+        if (projectileData.impacted == 1 && !data.impacted)
         {
-            clientProjectile.impacted = true;
+            data.impacted = true;
 
             if (clientProjectile.impactEffect != null)
             {
@@ -174,8 +174,8 @@ class ProjectilesSystemsClient
 //        Debug.DrawLine(projectileData.startPos, pos, Color.red);
 //        DebugDraw.Sphere(clientProjectile.transform.position, 0.2f, Color.red);
 
-        clientProjectile.roll += deltaTime * clientProjectile.rotationSpeed;    
-        var roll = Quaternion.Euler(0, 0, clientProjectile.roll);
+        data.roll += deltaTime * clientProjectile.rotationSpeed;    
+        var roll = Quaternion.Euler(0, 0, data.roll);
         clientProjectile.transform.rotation = rot * roll;
 
         if (ProjectileModuleClient.drawDebug.IntValue == 1)
@@ -198,12 +198,12 @@ public partial class UpdateClientProjectilesPredicted : BaseComponentSystem
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
 
         // SetVisible only toggles child objects (GameObjectEntity is on the projectile root), so no structural changes
-        foreach (var clientProjectileC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<ClientProjectile>>()
+        foreach (var (clientProjectileRef, dataRW) in
+                 SystemAPI.Query<RefRO<ManagedRef<ClientProjectile>>, RefRW<ClientProjectileData>>()
                      .WithAll<UpdateProjectileFlag>()
                      .WithNone<DespawningEntity>())
         {
-            ProjectilesSystemsClient.Update(m_world, ecb, clientProjectileC.Value);
+            ProjectilesSystemsClient.Update(m_world, ecb, clientProjectileRef.ValueRO.Value.Value, ref dataRW.ValueRW);
         }
 
         ecb.Playback(EntityManager);
@@ -223,11 +223,11 @@ public partial class UpdateClientProjectilesNonPredicted : BaseComponentSystem
         var ecb = new EntityCommandBuffer(Allocator.TempJob);
 
         // SetVisible only toggles child objects (GameObjectEntity is on the projectile root), so no structural changes
-        foreach (var clientProjectileC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<ClientProjectile>>()
+        foreach (var (clientProjectileRef, dataRW) in
+                 SystemAPI.Query<RefRO<ManagedRef<ClientProjectile>>, RefRW<ClientProjectileData>>()
                      .WithNone<UpdateProjectileFlag, DespawningEntity>())
         {
-            ProjectilesSystemsClient.Update(m_world, ecb, clientProjectileC.Value);
+            ProjectilesSystemsClient.Update(m_world, ecb, clientProjectileRef.ValueRO.Value.Value, ref dataRW.ValueRW);
         }
 
         ecb.Playback(EntityManager);
@@ -333,9 +333,10 @@ public partial class HandleProjectileSpawn : BaseComponentSystem
                     // Reassign clientprojectile to use new projectile
                     var clientProjectileOwner =
                         EntityManager.GetComponentData<ClientProjectileOwner>(predictedProjectileEntity);
-                    var clientProjectile = 
-                        EntityManager.GetComponentObject<ClientProjectile>(clientProjectileOwner.clientProjectile);
-                    clientProjectile.projectile = inProjectileEntity;
+                    var clientProjectileData =
+                        EntityManager.GetComponentData<ClientProjectileData>(clientProjectileOwner.clientProjectile);
+                    clientProjectileData.projectile = inProjectileEntity;
+                    EntityManager.SetComponentData(clientProjectileOwner.clientProjectile, clientProjectileData);
                     ecb.AddComponent(inProjectileEntity,clientProjectileOwner);
                     ecb.AddComponent(inProjectileEntity, new UpdateProjectileFlag());
                     
@@ -547,7 +548,7 @@ public class ClientProjectileFactory
                 projectile.transform.SetParent(m_systemRoot.transform);
 
             var entity = projectile.Entity;
-            var clientProjectile = m_entityManager.GetComponentObject<ClientProjectile>(entity);
+            var clientProjectile = m_entityManager.GetComponentData<ManagedRef<ClientProjectile>>(entity).Value.Value;
             clientProjectile.poolIndex = pool.poolIndex;
             clientProjectile.bufferIndex = bufferIndex;
             clientProjectile.SetVisible(false);
@@ -568,10 +569,12 @@ public class ClientProjectileFactory
         gameObjectEntity.gameObject.SetActive(true);
         
         var clientProjectileEntity = gameObjectEntity.Entity;
-        var clientProjectile = m_entityManager.GetComponentObject<ClientProjectile>(clientProjectileEntity);
+        var clientProjectile = m_entityManager.GetComponentData<ManagedRef<ClientProjectile>>(clientProjectileEntity).Value.Value;
         
-        GameDebug.Assert(clientProjectile.projectile == Entity.Null,"Entity not null");
-        clientProjectile.projectile = projectileEntity;
+        var clientProjectileData = m_entityManager.GetComponentData<ClientProjectileData>(clientProjectileEntity);
+        GameDebug.Assert(clientProjectileData.projectile == Entity.Null,"Entity not null");
+        clientProjectileData.projectile = projectileEntity;
+        m_entityManager.SetComponentData(clientProjectileEntity, clientProjectileData);
         clientProjectile.SetVisible(false);
         
         if (ProjectileModuleClient.logInfo.IntValue > 0)
@@ -589,12 +592,12 @@ public class ClientProjectileFactory
 
     public void DestroyClientProjectile(Entity clientProjectileEntity, EntityCommandBuffer commandBuffer)
     {
-        var clientProjectile = m_entityManager.GetComponentObject<ClientProjectile>(clientProjectileEntity);
+        var clientProjectile = m_entityManager.GetComponentData<ManagedRef<ClientProjectile>>(clientProjectileEntity).Value.Value;
         
         Free(pools[clientProjectile.poolIndex], clientProjectile.bufferIndex);
         
+        // Also destroys the entity
         clientProjectile.gameObject.SetActive(false);
-        clientProjectile.Reset();
     }
 }
 

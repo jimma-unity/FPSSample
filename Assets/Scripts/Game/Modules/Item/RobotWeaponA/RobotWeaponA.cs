@@ -152,7 +152,7 @@ public partial class System_RobotWeaponA : BaseComponentSystem
 
 
 [DisableAutoCreation]
-public partial class RobotWeaponClientProjectileSpawnHandler : InitializeComponentGroupSystem<ClientProjectile,RobotWeaponClientProjectileSpawnHandler.Initialzied>
+public partial class RobotWeaponClientProjectileSpawnHandler : InitializeComponentGroupSystem<ClientProjectileData,RobotWeaponClientProjectileSpawnHandler.Initialzied>
 {
     public struct Initialzied : IComponentData {}
 
@@ -169,7 +169,8 @@ public partial class RobotWeaponClientProjectileSpawnHandler : InitializeCompone
 
     protected override void Initialize(ref EntityQuery group)
     {
-        var clientProjectileArray = group.ToComponentArray<ClientProjectile>();
+        var clientProjectileEntityArray = group.ToEntityArray(Allocator.Temp);
+        var clientProjectileArray = group.ToComponentDataArray<ClientProjectileData>(Allocator.Temp);
         var weaponArray = WeaponGroup.ToComponentArray<RobotWeaponA>();
         var charPresentationArray =  WeaponGroup.ToComponentDataArray<CharacterPresentationData>(Allocator.Temp);
 
@@ -193,7 +194,8 @@ public partial class RobotWeaponClientProjectileSpawnHandler : InitializeCompone
                     var index = weapon.barrelSetup.index;
                     var pos = weapon.barrelSetup.barrels[index].position;
 //                    GameDebug.Log("MATCH weapon:" + weapon.name + "proj count;" + clientProjectileArray.Length + " Index:" + index + "muzzlepos:" + pos + " tick:" + m_world.worldTime.tick);
-                    clientProjectile.SetMuzzlePosition(EntityManager, pos);
+                    clientProjectile.SetMuzzlePosition(projectileData, pos);
+                    EntityManager.SetComponentData(clientProjectileEntityArray[i], clientProjectile);
                     break;
                 }
             }

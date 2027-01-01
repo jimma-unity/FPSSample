@@ -101,7 +101,7 @@ public partial class RaySphereQueryReciever : BaseComponentSystem
 	
 	protected override void OnCreate()
 	{
-		m_colliderGroup = GetEntityQuery(typeof(HitCollisionHistory), typeof(HitCollisionData));
+		m_colliderGroup = GetEntityQuery(typeof(HitCollisionData), typeof(HitCollisionData.BoundsHistory));
 		base.OnCreate();
 	}
 

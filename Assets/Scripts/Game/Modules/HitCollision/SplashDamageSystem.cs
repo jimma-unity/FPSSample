@@ -66,7 +66,7 @@ public partial class HandleSplashDamageRequests : BaseComponentSystem
 	{
 		base.OnCreate();
 		RequestGroup = GetEntityQuery(typeof(SplashDamageRequest));
-		ColliderGroup = GetEntityQuery(typeof(HitCollisionHistory));
+		ColliderGroup = GetEntityQuery(typeof(HitCollisionData), typeof(HitCollisionData.BoundsHistory));
 	}
 
 

@@ -209,7 +209,7 @@ public partial class UpdateTerraformerWeaponA : BaseComponentSystem
 
 
 [DisableAutoCreation]
-public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeComponentGroupSystem<ClientProjectile, TerraformerWeaponClientProjectileSpawnHandler.Initialized>
+public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeComponentGroupSystem<ClientProjectileData, TerraformerWeaponClientProjectileSpawnHandler.Initialized>
 {
     public struct Initialized : IComponentData {}
     
@@ -226,7 +226,8 @@ public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeC
 
     protected override void Initialize(ref EntityQuery group)
     {
-        var clientProjectileArray = group.ToComponentArray<ClientProjectile>();
+        var clientProjectileEntityArray = group.ToEntityArray(Allocator.Temp);
+        var clientProjectileArray = group.ToComponentDataArray<ClientProjectileData>(Allocator.Temp);
         var weaponArray = WeaponGroup.ToComponentArray<TerraformerWeaponA>();
         var charPresentationArray =  WeaponGroup.ToComponentDataArray<CharacterPresentationData>(Allocator.Temp);
         
@@ -249,7 +250,8 @@ public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeC
                  var weapon = weaponArray[j];
                  var pos =  weapon.muzzle.position;
                  //GameDebug.Log("proj count;" + clientProjectileArray.Length + "muzzlepos:" + pos);
-                 clientProjectile.SetMuzzlePosition(EntityManager, pos);
+                 clientProjectile.SetMuzzlePosition(projectileData, pos);
+                 EntityManager.SetComponentData(clientProjectileEntityArray[i], clientProjectile);
                  break;
              }
          }
