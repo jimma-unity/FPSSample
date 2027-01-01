@@ -1,5 +1,4 @@
-﻿using Unity.Collections;
-using Unity.Entities;
+﻿using Unity.Entities;
 
 [DisableAutoCreation]
 public partial class TeleporterSystemServer : BaseComponentSystem
@@ -8,27 +7,25 @@ public partial class TeleporterSystemServer : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (presentationRW, entity) in
-                 SystemAPI.Query<RefRW<TeleporterPresentationData>>()
-                     .WithAll<TeleporterServer>()
-                     .WithEntityAccess())
+        foreach (var (teleporterRW, presentationRW) in
+                 SystemAPI.Query<RefRW<TeleporterServerData>, RefRW<TeleporterPresentationData>>())
         {
-            var t = EntityManager.GetComponentObject<TeleporterServer>(entity);
+            var character = teleporterRW.ValueRO.characterInside;
+            if (character == Entity.Null)
+                continue;
 
-            if (t.characterInside != null)
+            if (SystemAPI.HasComponent<CharacterData>(character))
             {
-                if (t.characterInside.owner != Entity.Null && EntityManager.HasComponent<CharacterData>(t.characterInside.owner))
+                SystemAPI.SetComponent(character, new CharacterTeleportData
                 {
-                    var dstPos = t.targetTeleporter.GetSpawnPositionWorld();
-                    var dstRot = t.targetTeleporter.GetSpawnRotationWorld();
+                    pending = true,
+                    position = teleporterRW.ValueRO.exitPosition,
+                    rotation = teleporterRW.ValueRO.exitRotation,
+                });
 
-                    SystemAPI.SetComponent(t.characterInside.owner, new CharacterTeleportData { pending = true, position = dstPos, rotation = dstRot });
-
-                    ref var presentation = ref presentationRW.ValueRW;
-                    presentation.effectTick = m_world.worldTime.tick;
-                }
-                t.characterInside = null;
+                presentationRW.ValueRW.effectTick = m_world.worldTime.tick;
             }
+            teleporterRW.ValueRW.characterInside = Entity.Null;
         }
     }
 }

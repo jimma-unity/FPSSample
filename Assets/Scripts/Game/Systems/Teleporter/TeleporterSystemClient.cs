@@ -1,5 +1,4 @@
-﻿using Unity.Collections;
-using Unity.Entities;
+﻿using Unity.Entities;
 
 [DisableAutoCreation]
 public partial class TeleporterSystemClient : BaseComponentSystem
@@ -8,21 +7,14 @@ public partial class TeleporterSystemClient : BaseComponentSystem
 
 	protected override void OnUpdate()
 	{
-		foreach (var (presentationRO, entity) in
-		         SystemAPI.Query<RefRO<TeleporterPresentationData>>()
-			         .WithAll<TeleporterClient>()
-			         .WithEntityAccess())
+		foreach (var (teleporterRW, presentationRO) in
+		         SystemAPI.Query<RefRW<TeleporterClientData>, RefRO<TeleporterPresentationData>>())
 		{
-			var teleporterClient = EntityManager.GetComponentObject<TeleporterClient>(entity);
-			var teleporterPresentation = presentationRO.ValueRO;
-
-			if (teleporterClient.effectEvent.Update(m_world.worldTime, teleporterPresentation.effectTick))
+			ref var teleporter = ref teleporterRW.ValueRW;
+			if (teleporter.effectEvent.Update(m_world.worldTime, presentationRO.ValueRO.effectTick))
 			{
-				if (teleporterClient.effect != null)
-				{
-					World.GetExistingSystemManaged<HandleSpatialEffectRequests>().Request(teleporterClient.effect,
-						teleporterClient.effectTransform.position, teleporterClient.effectTransform.rotation);
-				}
+				World.GetExistingSystemManaged<HandleSpatialEffectRequests>().Request(teleporter.effect.Value,
+					teleporter.effectPosition, teleporter.effectRotation);
 			}
 		}
 	}

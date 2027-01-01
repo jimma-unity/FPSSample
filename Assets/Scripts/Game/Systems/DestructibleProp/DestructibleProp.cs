@@ -4,14 +4,24 @@ using Unity.Entities;
 using UnityEditor;
 using UnityEngine.Profiling;
 
-public class DestructibleProp : MonoBehaviour
+public struct DestructiblePropData : IComponentData
 {
-	public float health = 10;
+	public float health;
+}
+
+public class DestructibleProp : MonoBehaviour, IEntitySetup
+{
+	public float health = 10;    // At the start. The current health is in DestructiblePropData
 
 	public Vector3 splashDamageOffset;
 	public SplashDamageSettings splashDamage;
 	
 	public GameObject[] collision;
+
+	public void SetupEntity(EntityManager entityManager, Entity entity)
+	{
+		entityManager.AddComponentData(entity, new DestructiblePropData { health = health });
+	}
 
 #if UNITY_EDITOR
 	void OnDrawGizmos()
@@ -43,15 +53,15 @@ public partial class UpdateDestructableProps : BaseComponentSystem
 
 		// SetActive on collision objects can create/destroy GameObjectEntity entities, so iterate a copy
 		var query = SystemAPI.QueryBuilder()
-			.WithAll<HitCollisionOwnerData, DestructablePropReplicatedData, DestructibleProp>().Build();
+			.WithAll<HitCollisionOwnerData, DestructablePropReplicatedData, DestructiblePropData, ManagedRef<DestructibleProp>>().Build();
 		var entityArray = query.ToEntityArray(Allocator.Temp);
 
 		for (int i = 0; i < entityArray.Length; i++)
 		{
 			var entity = entityArray[i];
-			var prop = EntityManager.GetComponentObject<DestructibleProp>(entity);
+			var propData = EntityManager.GetComponentData<DestructiblePropData>(entity);
 
-			if (prop.health <= 0)
+			if (propData.health <= 0)
 				continue;
 
 			var damageBuffer = EntityManager.GetBuffer<DamageEvent>(entity);
@@ -63,18 +73,21 @@ public partial class UpdateDestructableProps : BaseComponentSystem
 			for(int j=0;j<damageBuffer.Length;j++)
 			{
 				var damageEvent = damageBuffer[j];
-				prop.health -= damageEvent.damage;
+				propData.health -= damageEvent.damage;
 
 				if (damageEvent.instigator != Entity.Null)
 					instigator = damageEvent.instigator;
 
-				if (prop.health < 0)
+				if (propData.health < 0)
 					break;
 			}
 			damageBuffer.Clear();
+			EntityManager.SetComponentData(entity, propData);
 
-			if (prop.health <= 0)
+			if (propData.health <= 0)
 			{
+				var prop = EntityManager.GetComponentData<ManagedRef<DestructibleProp>>(entity).Value.Value;
+
 				var hitCollOwner = EntityManager.GetComponentData<HitCollisionOwnerData>(entity);
 				hitCollOwner.collisionEnabled = 0;
 				EntityManager.SetComponentData(entity, hitCollOwner);

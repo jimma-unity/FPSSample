@@ -95,9 +95,7 @@ public partial class UpdatePresentationOwners : BaseComponentSystem
             typeData.currentVariationEntity = presentation;
             EntityManager.SetComponentData(entity,typeData);
 
-            var presentationEntity = EntityManager.GetComponentObject<PresentationEntity>(presentation);
-            presentationEntity.ownerEntity = entity;
-
+            EntityManager.AddComponentData(presentation, new PresentationEntityData { ownerEntity = entity });
         }
 
         gameEntityTypeArray.Dispose();
@@ -118,11 +116,8 @@ public partial class HandlePresentationOwnerDesawn : DeinitializeComponentDataSy
     {
         if (component.currentVariationEntity != Entity.Null)
         {
-            // TODO (mogensh) for now we know presentation is a gameobject. We should support entity with entitygroup
-
-            var gameObject = EntityManager.GetComponentObject<Transform>(component.currentVariationEntity).gameObject;
-                
-            m_world.RequestDespawn(gameObject);
+            // Also despawns the GameObject of the presentation, if it has one
+            m_world.RequestDespawn(component.currentVariationEntity);
                 
             component.currentVariation = -1;
             EntityManager.SetComponentData(entity,component);

@@ -43,11 +43,11 @@ public partial class MoverUpdate : BaseComponentSystem
 
 	protected override void OnUpdate()
 	{
-		foreach (var moverC in
-		         SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<Mover>>()
+		foreach (var moverRef in
+		         SystemAPI.Query<RefRO<ManagedRef<Mover>>>()
 		             .WithNone<DespawningEntity>())
 		{
-			var mover = moverC.Value;
+			var mover = moverRef.ValueRO.Value.Value;
 
 			// TODO (mogensh) Platforms disabled until we get stable interplation delay that can be used when predicting on platform
 			continue;

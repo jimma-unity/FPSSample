@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
-using UnityEngine;
+﻿using UnityEngine;
 using Unity.Entities;
 
 [DisableAutoCreation]
@@ -14,21 +11,22 @@ public partial class DamageAreaSystemServer : SystemBase
 
     protected override void OnUpdate()
     {
-        foreach (var areaC in SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<DamageArea>>())
+        foreach (var (areaRO, charactersInsideRW) in
+                 SystemAPI.Query<RefRO<DamageAreaData>, DynamicBuffer<DamageAreaCharacterElement>>())
         {
-            var area = areaC.Value;
+            var area = areaRO.ValueRO;
+            var charactersInside = charactersInsideRW;    // A foreach variable can't be modified
             var damageAmount = area.damagePerHit;
             var ticksBetweenDamage = Mathf.FloorToInt(1.0f / (area.hitsPerSecond * m_GameWorld.worldTime.tickInterval));
             if (area.instantKill)
                 damageAmount = 100000.0f;
-            var charactersInside = area.charactersInside;
 
             // Iterating backwards as we need to clear out any destroyed characters
-            for (var i = charactersInside.Count - 1; i >= 0; --i)
+            for (var i = charactersInside.Length - 1; i >= 0; --i)
             {
                 if (charactersInside[i].hitCollisionOwner == Entity.Null || !EntityManager.Exists(charactersInside[i].hitCollisionOwner))
                 {
-                    charactersInside.EraseSwap(i);
+                    charactersInside.RemoveAtSwapBack(i);
                     continue;
                 }
 

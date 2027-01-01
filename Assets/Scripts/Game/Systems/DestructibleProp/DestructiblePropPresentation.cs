@@ -6,6 +6,11 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Random = System.Random;
 
+public struct DestructiblePropPresentationData : IComponentData
+{
+    public bool triggered;
+}
+
 [RequireComponent(typeof(GameObjectEntity))]
 public class DestructiblePropPresentation : MonoBehaviour, IEntitySetup
 {
@@ -27,12 +32,11 @@ public class DestructiblePropPresentation : MonoBehaviour, IEntitySetup
     public float triggerEffectTimeThreshold = 5.0f;
     public ShatterSettings shatterSettings;
     public GameObject[] collision;
-    
-    [NonSerialized] public bool triggered;
 
     public void SetupEntity(EntityManager entityManager, Entity entity)
     {
         entityManager.AddComponentData(entity, new DestructablePropReplicatedData());
+        entityManager.AddComponentData(entity, new DestructiblePropPresentationData());
 
         // TODO (mogensh) we can't setup entity references from prefabs, so we hardcode hitcollision ref to hitcollisionowner here
         // Checks the MonoBehaviour, because HitCollisionOwner may add its data to the entity after this
@@ -59,25 +63,25 @@ public partial class DestructiblePropSystemClient : BaseComponentSystem
     {
         // SetActive on collision/shatter objects can create/destroy GameObjectEntity entities, so iterate copies
         var query = SystemAPI.QueryBuilder()
-            .WithAll<DestructablePropReplicatedData, DestructiblePropPresentation>().Build();
+            .WithAll<DestructablePropReplicatedData, DestructiblePropPresentationData, ManagedRef<DestructiblePropPresentation>>().Build();
         var entityArray = query.ToEntityArray(Allocator.Temp);
         var replicatedDataArray = query.ToComponentDataArray<DestructablePropReplicatedData>(Allocator.Temp);
 
         for (var i = 0; i < entityArray.Length; i++)
         {
-            var presentation = EntityManager.GetComponentObject<DestructiblePropPresentation>(entityArray[i]);
-
-            if (presentation.triggered)
+            if (EntityManager.GetComponentData<DestructiblePropPresentationData>(entityArray[i]).triggered)
                 continue;
 
             var replicatedState = replicatedDataArray[i];
             if (replicatedState.destroyedTick == 0)
                 continue;
 
+            var presentation = EntityManager.GetComponentData<ManagedRef<DestructiblePropPresentation>>(entityArray[i]).Value.Value;
+
             foreach (var renderer in presentation.geometryRoot.GetComponentsInChildren<Renderer>())
                 renderer.enabled = false;
 
-            presentation.triggered = true;
+            EntityManager.SetComponentData(entityArray[i], new DestructiblePropPresentationData { triggered = true });
 
             foreach (var gameObject in presentation.collision)
             {

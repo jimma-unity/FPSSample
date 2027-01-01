@@ -12,7 +12,11 @@
 
 // ManagedRef<T> for MonoBehaviours migrated off managed components (see ECS/ManagedRef.cs)
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<CharacterPresentationSetup>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<DestructibleProp>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<DestructiblePropPresentation>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Fan>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<GrenadeClient>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<Mover>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<PlayerCamera>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<ReplicatedEntity>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Spin>))]
