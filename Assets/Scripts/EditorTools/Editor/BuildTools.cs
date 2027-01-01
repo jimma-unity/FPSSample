@@ -22,6 +22,16 @@ public class BuildTools
             File.Copy(newPath, newPath.Replace(SourcePath, DestinationPath), true);
     }
 
+    // The file or folder (on Mac) that BuildGame writes
+    public static string GetGamePath(string buildPath, string exeName)
+    {
+#if !UNITY_PS5
+        return buildPath + "/" + exeName;
+#else
+        return buildPath;
+#endif
+    }
+
     public static UnityEditor.Build.Reporting.BuildReport BuildGame(string buildPath, string exeName, BuildTarget target,
         BuildOptions opts, string buildId, bool il2cpp)
     {
@@ -31,11 +41,7 @@ public class BuildTools
             "Assets/Scenes/empty.unity"
         };
 
-#if !UNITY_PS5
-        var exePathName = buildPath + "/" + exeName;
-#else
-        var exePathName = buildPath;
-#endif
+        var exePathName = GetGamePath(buildPath, exeName);
 
         Debug.Log("Building: " + exePathName);
         Directory.CreateDirectory(buildPath);
@@ -91,6 +97,14 @@ public class BuildTools
 
         Debug.Log(" ==== Build Done =====");
 
+        // Set write time so tools can show time since build. The build doesn't always change it
+        if (result.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded)
+        {
+            if (Directory.Exists(exePathName))
+                Directory.SetLastWriteTime(exePathName, DateTime.Now);
+            else if (File.Exists(exePathName))
+                File.SetLastWriteTime(exePathName, DateTime.Now);
+        }
 
         var stepCount = result.steps.Count();
         Debug.Log(" Steps:"+ stepCount);

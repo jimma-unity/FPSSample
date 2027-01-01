@@ -580,7 +580,7 @@ public class BuildWindow : EditorWindow
             return time.ToString("HH:mm", CultureInfo.InvariantCulture) + " today";
         if (DateTime.Now.Date.AddDays(-1) == time.Date)
             return time.ToString("HH:mm", CultureInfo.InvariantCulture) + " yesterday";
-        return "" + time;
+        return time.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
 
     static void StopAll()
@@ -694,7 +694,9 @@ public class BuildWindow : EditorWindow
 
     static DateTime TimeLastBuildGame()
     {
-        return Directory.GetLastWriteTime(GetBuildPath(EditorUserBuildSettings.activeBuildTarget));
+        // Not the build folder, because the game also writes its logs there
+        var buildTarget = EditorUserBuildSettings.activeBuildTarget;
+        return File.GetLastWriteTime(BuildTools.GetGamePath(GetBuildPath(buildTarget), GetBuildExeName(buildTarget)));
     }
 
     bool m_BuildDevelopment = false;
