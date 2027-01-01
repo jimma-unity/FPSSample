@@ -27,7 +27,6 @@ public class OptionsMenu : MonoBehaviour
     public OptionHeading headingTemplate;
     public OptionSlider sliderTemplate;
 
-    public Button gdrpButton;
 
     public ScrollRect scrollRect;
     public GameObject content;
@@ -141,12 +140,6 @@ public class OptionsMenu : MonoBehaviour
         Canvas.ForceUpdateCanvases(); // TODO (petera) why is this needed?
 
         scrollRect.verticalNormalizedPosition = 1f;
-
-#if ENABLE_CLOUD_SERVICES_ANALYTICS
-        gdrpButton.gameObject.SetActive(true);
-#else
-        gdrpButton.gameObject.SetActive(false);
-#endif
     }
 
     public void UpdateMenu()
@@ -163,25 +156,4 @@ public class OptionsMenu : MonoBehaviour
                 o.UpdateFromConfigVar();
         }
     }
-
-    public void OnGDRP()
-    {
-#if ENABLE_CLOUD_SERVICES_ANALYTICS
-        UnityEngine.Analytics.DataPrivacy.FetchPrivacyUrl(OnUrlReceived, OnFailure);
-#endif
-    }
-
-#if ENABLE_CLOUD_SERVICES_ANALYTICS
-    private void OnFailure(string err)
-    {
-        GameDebug.LogWarning("Failed to get Data Privacy URL: " + err);
-    }
-
-    private void OnUrlReceived(string url)
-    {
-        GameDebug.Log("Opening Privacy url: " + url);
-        Application.OpenURL(url);
-    }
-#endif
-
 }
