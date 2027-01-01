@@ -97,11 +97,11 @@ public partial class UpdateRagdolls : BaseComponentSystem
     {
         // Ragdoll instances are plain GameObject.Instantiate copies with no GameObjectEntity,
         // so SetActive(true) in IntializeRagdoll does not create entities
-        foreach (var (charPresentationC, ragdollOwnerC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>, SystemAPI.ManagedAPI.UnityEngineComponent<RagdollOwner>>()
+        foreach (var (charPresentationRO, ragdollOwnerC) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, SystemAPI.ManagedAPI.UnityEngineComponent<RagdollOwner>>()
                      .WithNone<DespawningEntity>())
         {
-            var charPresentation = charPresentationC.Value;
+            var charPresentation = charPresentationRO.ValueRO;
             var ragdollOwner = ragdollOwnerC.Value;
 
             GameDebug.Assert(ragdollOwner.ragdollInstance != null, "Ragdoll instance is NULL for object: {0}", ragdollOwner.gameObject);

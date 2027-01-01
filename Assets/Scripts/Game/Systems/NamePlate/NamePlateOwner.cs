@@ -66,8 +66,8 @@ public partial class UpdateNamePlates : BaseComponentSystem
 		if (!localPlayer.TryGetPlayerState(EntityManager, out var playerState))
 			return;
 
-		foreach (var (plateOwnerC, charPresentationC) in
-				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<NamePlateOwner>, SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>())
+		foreach (var (plateOwnerC, charPresentationRO) in
+				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<NamePlateOwner>, RefRO<CharacterPresentationData>>())
 		{
 			var plateOwner = plateOwnerC.Value;
 			if (plateOwner.namePlate == null)
@@ -91,7 +91,7 @@ public partial class UpdateNamePlates : BaseComponentSystem
 			}
 
 			// Dont show our own
-			var charPresentation = charPresentationC.Value;
+			var charPresentation = charPresentationRO.ValueRO;
 			var character = charPresentation.character;
 			if (character == playerState.controlledEntity)
 			{

@@ -1,6 +1,7 @@
 ﻿using System;
 using UnityEngine.Playables;
 using UnityEngine;
+using Unity.Collections;
 using Unity.Entities;
 using UnityEngine.VFX;
 
@@ -60,14 +61,14 @@ public partial class UpdateTerraformerWeaponA : BaseComponentSystem
     protected override void OnUpdate()
     {
         // Effect Request() calls only queue work for later systems, so no structural changes in the loop
-        foreach (var (charPresentationC, weaponC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>, SystemAPI.ManagedAPI.UnityEngineComponent<TerraformerWeaponA>>()
+        foreach (var (charPresentationRO, weaponC) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, SystemAPI.ManagedAPI.UnityEngineComponent<TerraformerWeaponA>>()
                      .WithNone<DespawningEntity>())
         {
-            var charPresentation = charPresentationC.Value;
+            var charPresentation = charPresentationRO.ValueRO;
             var weapon = weaponC.Value;
 
-            if (!charPresentation.IsVisible)
+            if (!charPresentation.isVisible)
                 continue;
 
             var charRepAll = SystemAPI.GetComponent<CharacterReplicatedData>(charPresentation.character);
@@ -220,14 +221,14 @@ public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeC
     protected override void OnCreate()
     {
         base.OnCreate();
-        WeaponGroup = GetEntityQuery(typeof(TerraformerWeaponA), typeof(CharacterPresentationSetup));
+        WeaponGroup = GetEntityQuery(typeof(TerraformerWeaponA), ComponentType.ReadOnly<CharacterPresentationData>());
     }
 
     protected override void Initialize(ref EntityQuery group)
     {
         var clientProjectileArray = group.ToComponentArray<ClientProjectile>();
         var weaponArray = WeaponGroup.ToComponentArray<TerraformerWeaponA>();
-        var charPresentationArray =  WeaponGroup.ToComponentArray<CharacterPresentationSetup>();
+        var charPresentationArray =  WeaponGroup.ToComponentDataArray<CharacterPresentationData>(Allocator.Temp);
         
         for (var i = 0; i < clientProjectileArray.Length; i++)
         {
@@ -240,7 +241,7 @@ public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeC
          {
              var charPresentation = charPresentationArray[j];
         
-             if (!charPresentation.IsVisible)
+             if (!charPresentation.isVisible)
                  continue;
              
              if (charPresentation.character == projectileOwner)

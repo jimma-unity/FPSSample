@@ -75,9 +75,10 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
                     var char1PEntity = char1PGOE.Entity;
                     firstPerson.char1P = char1PEntity;
 
-                    var char1PPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(char1PEntity);
+                    var char1PPresentation = EntityManager.GetComponentData<CharacterPresentationData>(char1PEntity);
                     char1PPresentation.character = charClientEntity;
                     char1PPresentation.updateTransform = false;
+                    EntityManager.SetComponentData(char1PEntity, char1PPresentation);
                     presentations.Add(new FirstPersonPresentationElement { presentation = char1PEntity });
                     
                     // Create 1P items
@@ -90,9 +91,10 @@ public partial class UpdateCharacter1PSpawn : BaseComponentSystem
                             var itemGOE = m_world.Spawn<GameObjectEntity>(itemPrefab1P);
                             var itemEntity = itemGOE.Entity;
                             
-                            var itemPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(itemEntity);
+                            var itemPresentation = EntityManager.GetComponentData<CharacterPresentationData>(itemEntity);
                             itemPresentation.character = charClientEntity;
                             itemPresentation.attachToPresentation = char1PEntity;
+                            EntityManager.SetComponentData(itemEntity, itemPresentation);
                             presentations.Add(new FirstPersonPresentationElement { presentation = itemEntity });
                         }
                     }
@@ -170,11 +172,11 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             var thirdPerson = camProfile != CameraProfile.FirstPerson;
             foreach (var element in SystemAPI.GetBuffer<CharacterPresentationElement>(localPlayer.controlledEntity))
             {
-                EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation).SetVisible(thirdPerson);
+                CharacterPresentationSetup.SetVisible(EntityManager, element.presentation, thirdPerson);
             }
             foreach (var element in firstPersonPresentations)
             {
-                EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation).SetVisible(!thirdPerson);
+                CharacterPresentationSetup.SetVisible(EntityManager, element.presentation, !thirdPerson);
             }
 
             // Update camera settings
@@ -209,9 +211,9 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
                     cameraSettings.position = camWorldPos;
                     cameraSettings.rotation = userCommand.command.lookRotation * cameraRotationOffset;
 
-                    var char1PPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(firstPerson.char1P);
-                    char1PPresentation.transform.position = charWorldPos;
-                    char1PPresentation.transform.rotation = userCommand.command.lookRotation;
+                    // Character1P is on the root of the 1P char
+                    character1P.transform.position = charWorldPos;
+                    character1P.transform.rotation = userCommand.command.lookRotation;
 
                     break;
                 }

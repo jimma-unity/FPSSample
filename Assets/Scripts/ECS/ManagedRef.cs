@@ -35,6 +35,7 @@ public static class ManagedRefTypes
     // Built once and never modified, so it carries no state between Play sessions
     static readonly Dictionary<Type, Binding> s_Bindings = new Dictionary<Type, Binding>
     {
+        { typeof(CharacterPresentationSetup), new Binding<CharacterPresentationSetup>() },
         { typeof(Fan), new Binding<Fan>() },
         { typeof(PlayerCamera), new Binding<PlayerCamera>() },
         { typeof(ReplicatedEntity), new Binding<ReplicatedEntity>() },

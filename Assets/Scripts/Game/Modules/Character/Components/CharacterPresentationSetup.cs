@@ -1,9 +1,17 @@
-﻿using System;
-using Unity.Entities;
+﻿using Unity.Entities;
 using UnityEngine;
 
+// On the entity of each body and item that shows a character
+public struct CharacterPresentationData : IComponentData
+{
+    public Entity character;
+    public Entity attachToPresentation;    // Null for bodies. Items follow the itemAttachBone of this presentation
+    public bool updateTransform;
+    public bool isVisible;    // Change it with CharacterPresentationSetup.SetVisible, which also updates the geometry
+}
+
 [DisallowMultipleComponent]
-public class CharacterPresentationSetup : MonoBehaviour
+public class CharacterPresentationSetup : MonoBehaviour, IEntitySetup
 {
     public GameObject geomtry;
     public Transform itemAttachBone;
@@ -12,24 +20,21 @@ public class CharacterPresentationSetup : MonoBehaviour
     public Transform weaponBoneDebug;// TODO (mogensh) put these two debug properties somewhere appropriate
     public Vector3 weaponOffsetDebug;
 
-    [NonSerialized] public Entity character;
-
-    [NonSerialized] public bool updateTransform = true;
-    [NonSerialized] public Entity attachToPresentation;
-    
-    public bool IsVisible
+    public void SetupEntity(EntityManager entityManager, Entity entity)
     {
-        get { return isVisible; }
-    }
-    
-    public void SetVisible(bool visible)
-    {
-        isVisible = visible;
-        if(geomtry != null && geomtry.activeSelf != visible)  
-            geomtry.SetActive(visible);
+        entityManager.AddComponentData(entity, new CharacterPresentationData { updateTransform = true, isVisible = true });
     }
 
-    [NonSerialized] bool isVisible = true;
+    public static void SetVisible(EntityManager entityManager, Entity presentation, bool visible)
+    {
+        var data = entityManager.GetComponentData<CharacterPresentationData>(presentation);
+        data.isVisible = visible;
+        entityManager.SetComponentData(presentation, data);
+
+        var geometry = entityManager.GetComponentData<ManagedRef<CharacterPresentationSetup>>(presentation).Value.Value.geomtry;
+        if(geometry != null && geometry.activeSelf != visible)  
+            geometry.SetActive(visible);
+    }
 }
 
 [DisableAutoCreation]
@@ -39,11 +44,11 @@ public partial class UpdatePresentationRootTransform : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var charPresentationC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+        foreach (var (charPresentationRO, setupRef) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, RefRO<ManagedRef<CharacterPresentationSetup>>>()
                      .WithNone<DespawningEntity>())
         {
-            var charPresentation = charPresentationC.Value;
+            var charPresentation = charPresentationRO.ValueRO;
 
             if (!charPresentation.updateTransform)
                 continue;
@@ -52,8 +57,9 @@ public partial class UpdatePresentationRootTransform : BaseComponentSystem
                 continue;
 
             var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);
-            charPresentation.transform.position = animState.position;
-            charPresentation.transform.rotation = Quaternion.Euler(0f, animState.rotation, 0f);
+            var transform = setupRef.ValueRO.Value.Value.transform;
+            transform.position = animState.position;
+            transform.rotation = Quaternion.Euler(0f, animState.rotation, 0f);
         }
     }
 }
@@ -65,11 +71,11 @@ public partial class UpdatePresentationAttachmentTransform : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var charPresentationC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+        foreach (var (charPresentationRO, setupRef) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, RefRO<ManagedRef<CharacterPresentationSetup>>>()
                      .WithNone<DespawningEntity>())
         {
-            var charPresentation = charPresentationC.Value;
+            var charPresentation = charPresentationRO.ValueRO;
 
             if (!charPresentation.updateTransform)
                 continue;
@@ -85,10 +91,11 @@ public partial class UpdatePresentationAttachmentTransform : BaseComponentSystem
             }
 
             var refPresentation =
-                EntityManager.GetComponentObject<CharacterPresentationSetup>(charPresentation.attachToPresentation);
+                SystemAPI.GetComponent<ManagedRef<CharacterPresentationSetup>>(charPresentation.attachToPresentation).Value.Value;
 
-            charPresentation.transform.position = refPresentation.itemAttachBone.position;
-            charPresentation.transform.rotation = refPresentation.itemAttachBone.rotation;
+            var transform = setupRef.ValueRO.Value.Value.transform;
+            transform.position = refPresentation.itemAttachBone.position;
+            transform.rotation = refPresentation.itemAttachBone.rotation;
         }
     }
 }

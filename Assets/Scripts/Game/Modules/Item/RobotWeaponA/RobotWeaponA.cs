@@ -1,5 +1,6 @@
 ﻿using System;
 using UnityEngine;
+using Unity.Collections;
 using Unity.Entities;
 using UnityEngine.VFX;
 
@@ -50,14 +51,14 @@ public partial class System_RobotWeaponA : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (weaponC, charPresentationC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<RobotWeaponA>, SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+        foreach (var (weaponC, charPresentationRO) in
+                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<RobotWeaponA>, RefRO<CharacterPresentationData>>()
                      .WithNone<DespawningEntity>())
         {
             var weapon = weaponC.Value;
-            var charPresentation = charPresentationC.Value;
+            var charPresentation = charPresentationRO.ValueRO;
 
-            if (!charPresentation.IsVisible)
+            if (!charPresentation.isVisible)
                 continue;
 
             var charRepAll = SystemAPI.GetComponent<CharacterReplicatedData>(charPresentation.character);
@@ -163,14 +164,14 @@ public partial class RobotWeaponClientProjectileSpawnHandler : InitializeCompone
     protected override void OnCreate()
     {
         base.OnCreate();
-        WeaponGroup = GetEntityQuery(typeof(RobotWeaponA), typeof(CharacterPresentationSetup));
+        WeaponGroup = GetEntityQuery(typeof(RobotWeaponA), ComponentType.ReadOnly<CharacterPresentationData>());
     }
 
     protected override void Initialize(ref EntityQuery group)
     {
         var clientProjectileArray = group.ToComponentArray<ClientProjectile>();
         var weaponArray = WeaponGroup.ToComponentArray<RobotWeaponA>();
-        var charPresentationArray =  WeaponGroup.ToComponentArray<CharacterPresentationSetup>();
+        var charPresentationArray =  WeaponGroup.ToComponentDataArray<CharacterPresentationData>(Allocator.Temp);
 
         for (var i = 0; i < clientProjectileArray.Length; i++)
         {
@@ -183,7 +184,7 @@ public partial class RobotWeaponClientProjectileSpawnHandler : InitializeCompone
             {
                 var charPresentation = charPresentationArray[j];
 
-                if (!charPresentation.IsVisible)
+                if (!charPresentation.isVisible)
                     continue;
                 
                 if (charPresentation.character == projectileOwner)

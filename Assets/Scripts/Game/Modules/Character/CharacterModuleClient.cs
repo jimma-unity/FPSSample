@@ -16,18 +16,18 @@ public partial class CharacterLateUpdate : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (charPresentationC, entity) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>()
+        foreach (var (charPresentationRO, entity) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>>()
                      .WithNone<DespawningEntity>()
                      .WithEntityAccess())
         {
-            var charPresentation = charPresentationC.Value;
+            var charPresentation = charPresentationRO.ValueRO;
 
             // Update visibility
             if (EntityManager.HasComponent<CharacterEvents>(entity))
             {
                 var footsteps = EntityManager.GetComponentObject<CharacterEvents>(entity);
-                footsteps.active = charPresentation.IsVisible;
+                footsteps.active = charPresentation.isVisible;
             }
 
             // Update nameplate
@@ -42,22 +42,17 @@ public partial class CharacterLateUpdate : BaseComponentSystem
                 namePlateOwner.visible = healthState.health > 0;
             }
 
-            if (EntityManager.HasComponent<CharacterEvents>(entity))
-            {
-                var footsteps = EntityManager.GetComponentObject<CharacterEvents>(entity);
-                footsteps.active = charPresentation.IsVisible;
-            }
-
 
 #if UNITY_EDITOR    // TODO (mogensh) move this test code ... somewhere
-            if (charPresentation.weaponBoneDebug != null)
+            var setup = SystemAPI.GetComponent<ManagedRef<CharacterPresentationSetup>>(entity).Value.Value;
+            if (setup.weaponBoneDebug != null)
             {
                 var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(entity);
                 var lookDir = Quaternion.Euler(new Vector3(-animState.aimPitch , animState.aimYaw, 0)) * Vector3.down;
-                var weaponPos = charPresentation.weaponBoneDebug.position;
-                var weaponRot = charPresentation.weaponBoneDebug.rotation;
+                var weaponPos = setup.weaponBoneDebug.position;
+                var weaponRot = setup.weaponBoneDebug.rotation;
                 Debug.DrawLine(weaponPos, weaponPos + lookDir, Color.magenta);
-                var aimDir = weaponRot * Quaternion.Euler(charPresentation.weaponOffsetDebug) * Vector3.down;
+                var aimDir = weaponRot * Quaternion.Euler(setup.weaponOffsetDebug) * Vector3.down;
                 Debug.DrawLine(weaponPos, weaponPos + aimDir, Color.green);
             }
 #endif

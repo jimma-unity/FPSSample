@@ -85,11 +85,11 @@ public partial class HandleCharacterEvents : SystemBase
 {
 	protected override void OnUpdate()
 	{
-		foreach (var (charEventsC, charPresentationC) in
-				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterEvents>, SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>>())
+		foreach (var (charEventsC, charPresentationRO) in
+				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterEvents>, RefRO<CharacterPresentationData>>())
 		{
 			var charEvents = charEventsC.Value;
-			var charPresentation = charPresentationC.Value;
+			var charPresentation = charPresentationRO.ValueRO;
 
 			var presentationState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);  
 			charEvents.GenerateStateChangeEvents(ref presentationState);

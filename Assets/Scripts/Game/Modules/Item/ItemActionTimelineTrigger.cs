@@ -39,14 +39,14 @@ public partial class UpdateItemActionTimelineTrigger : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (charPresentationC, behaviorC) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterPresentationSetup>, SystemAPI.ManagedAPI.UnityEngineComponent<ItemActionTimelineTrigger>>()
+        foreach (var (charPresentationRO, behaviorC) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, SystemAPI.ManagedAPI.UnityEngineComponent<ItemActionTimelineTrigger>>()
                      .WithNone<DespawningEntity>())
         {
-            var charPresentation = charPresentationC.Value;
+            var charPresentation = charPresentationRO.ValueRO;
             var behavior = behaviorC.Value;
 
-            if (!charPresentation.IsVisible)
+            if (!charPresentation.isVisible)
                 continue;
 
             var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);

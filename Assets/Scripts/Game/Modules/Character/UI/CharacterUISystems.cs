@@ -84,7 +84,7 @@ public partial class UpdateCharacterUI : BaseComponentSystem
 
                 foreach (var element in EntityManager.GetBuffer<CharacterPresentationElement>(characterEntity))
                 {
-                    var cherPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(element.presentation);
+                    var cherPresentation = EntityManager.GetComponentData<ManagedRef<CharacterPresentationSetup>>(element.presentation).Value.Value;
                     if (cherPresentation.uiPrefabs == null || cherPresentation.uiPrefabs.Length == 0)
                         continue;
 

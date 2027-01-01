@@ -11,6 +11,7 @@
 // we are accessing types from ECS code that we ideally should not.
 
 // ManagedRef<T> for MonoBehaviours migrated off managed components (see ECS/ManagedRef.cs)
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<CharacterPresentationSetup>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Fan>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<PlayerCamera>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<ReplicatedEntity>))]

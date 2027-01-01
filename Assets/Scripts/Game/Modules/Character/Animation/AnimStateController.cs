@@ -94,7 +94,7 @@ public partial class HandleAnimStateCtrlSpawn : InitializeComponentSystem<AnimSt
     protected override void Initialize(Entity entity, AnimStateController component)
     {
 
-        var charPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(entity);
+        var charPresentation = EntityManager.GetComponentData<CharacterPresentationData>(entity);
         
         component.Initialize(EntityManager, entity, charPresentation.character);
     }

@@ -49,8 +49,9 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
             var presentationGOE = m_world.Spawn<GameObjectEntity>(charPrefab);
             var charPresentationEntity = presentationGOE.Entity;
 
-            var charPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(charPresentationEntity);
+            var charPresentation = EntityManager.GetComponentData<CharacterPresentationData>(charPresentationEntity);
             charPresentation.character = charEntity;
+            EntityManager.SetComponentData(charPresentationEntity, charPresentation);
             EntityManager.GetBuffer<CharacterPresentationElement>(charEntity).Add(new CharacterPresentationElement { presentation = charPresentationEntity });
             
             // Setup health
@@ -112,9 +113,10 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
                 var itemPrefab = m_resourceManager.GetSingleAssetResource(itemPrefabGuid) as GameObject;
                 var itemGOE = m_world.Spawn<GameObjectEntity>(itemPrefab);
 
-                var itemCharPresentation = EntityManager.GetComponentObject<CharacterPresentationSetup>(itemGOE.Entity);
+                var itemCharPresentation = EntityManager.GetComponentData<CharacterPresentationData>(itemGOE.Entity);
                 itemCharPresentation.character = charEntity;
                 itemCharPresentation.attachToPresentation = charPresentationEntity; 
+                EntityManager.SetComponentData(itemGOE.Entity, itemCharPresentation);
                 // Spawning invalidates the buffer, so get it again for each item
                 EntityManager.GetBuffer<CharacterPresentationElement>(charEntity).Add(new CharacterPresentationElement { presentation = itemGOE.Entity });
             }
@@ -345,7 +347,7 @@ public partial class ApplyPresentationState : BaseComponentSystem
         var deltaTime = m_world.frameDuration;
         foreach (var animStateCtrlC in
                  SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<AnimStateController>>()
-                     .WithAll<CharacterPresentationSetup>()
+                     .WithAll<CharacterPresentationData>()
                      .WithNone<DespawningEntity>())
         {
             var animStateCtrl = animStateCtrlC.Value;
