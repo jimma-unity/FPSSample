@@ -4,6 +4,7 @@ using Unity.Collections;
 using Object = UnityEngine.Object;
 
 using Unity.Entities;
+using Unity.Scenes;
 using UnityEditor;
 using UnityEngine.Profiling;
 
@@ -90,9 +91,10 @@ public class GameWorld
 
         nextTickTime = Game.frameTime;
 
-        s_Worlds.Add(this);
-
+        // Throws if another game world is running
         m_destroyDespawningSystem = m_ECSWorld.AddSystemManaged(new DestroyDespawning());
+
+        s_Worlds.Add(this);
     }
 
     public void Shutdown()
@@ -119,22 +121,56 @@ public class GameWorld
         m_ECSWorld.DestroySystemManaged(m_destroyDespawningSystem);
         s_Worlds.Remove(this);
         
-        // Replace the world with a standard one, so that every game loop gets the same built-in systems
-        // (e.g. SceneSystem) and per-frame update as the first. Dispose() does not remove a world from the player loop.
-        var oldWorld = World.DefaultGameObjectInjectionWorld;
-        if (oldWorld != null && oldWorld.IsCreated)
-        {
-            ScriptBehaviourUpdateOrder.RemoveWorldFromCurrentPlayerLoop(oldWorld);
-            oldWorld.Dispose();
-        }
-        DefaultWorldInitialization.Initialize("NewWorld");
+        // All game worlds share one ECS world, so it can only be cleaned when the last of them is gone
+        if (s_Worlds.Count == 0)
+            CleanECSWorld(m_ECSWorld);
 
         GameObject.Destroy(m_sceneRoot);
     }
 
+    // Removes everything the game has added, so that the next game loop starts with a clean ECS world. The world itself
+    // has to stay: GameObjects live in it, so Unity does not allow disposing it. Systems and entities without any of
+    // our types belong to Unity (e.g. SceneSystem and the entities of GameObjects) and are left alone.
+    static void CleanECSWorld(World world)
+    {
+        var gameAssembly = typeof(GameWorld).Assembly;
+        var entityManager = world.EntityManager;
+        entityManager.CompleteAllTrackedJobs();
+
+        // Disabled SubScenes unload their entities. If the scene stays open, LevelManager.AreSubScenesLoaded enables them
+        // again, which loads the entities in their original state
+        foreach (var subScene in Object.FindObjectsByType<SubScene>())
+        {
+            if (subScene.AutoLoadScene)
+                subScene.enabled = false;
+        }
+
+        // The game loops create all of our systems, and not all modules destroy theirs
+        for (var i = world.Systems.Count - 1; i >= 0; i--)
+        {
+            var system = world.Systems[i];
+            if (system.GetType().Assembly == gameAssembly)
+                world.DestroySystemManaged(system);
+        }
+
+        var gameTypes = new List<ComponentType>();
+        foreach (var typeInfo in TypeManager.AllTypes)
+        {
+            if (typeInfo.Type != null && typeInfo.Type.Assembly == gameAssembly && typeInfo.Category != TypeManager.TypeCategory.UnityEngineObject)
+                gameTypes.Add(ComponentType.FromTypeIndex(typeInfo.TypeIndex));
+        }
+
+        using var query = entityManager.CreateEntityQuery(new EntityQueryDesc
+        {
+            Any = gameTypes.ToArray(),
+            Options = EntityQueryOptions.IncludeDisabledEntities | EntityQueryOptions.IncludePrefab | EntityQueryOptions.IgnoreComponentEnabledState
+        });
+        entityManager.DestroyEntity(query.ToEntityArray(Allocator.Temp));
+    }
+
     public void RegisterSceneEntities()
     {
-        // Scenes that stay open while the ECS world is replaced (preview without a level) have lost their entities
+        // GameObjects in scenes that stay open between game loops (preview without a level) have lost their entities
         foreach (var gameObjectEntity in Object.FindObjectsByType<GameObjectEntity>(FindObjectsSortMode.None))
             gameObjectEntity.EnsureEntity();
 

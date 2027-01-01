@@ -193,8 +193,8 @@ public class LevelManager
             if (!subScene.SceneGUID.IsValid)
                 RestoreSubSceneReference(subScene);
 #endif
-            // SubScenes add themselves to the ECS world in OnEnable. If the world was replaced while the scene stayed open
-            // (see GameWorld.Shutdown), the new world doesn't know them yet.
+            // SubScenes add themselves to the ECS world in OnEnable. If the world was cleaned while the scene stayed open
+            // (see GameWorld.CleanECSWorld), they are disabled and have to be loaded again.
             if (subScene.SceneGUID.IsValid && SceneSystem.GetSceneEntity(world.Unmanaged, subScene.SceneGUID) == Entity.Null)
             {
                 subScene.enabled = false;

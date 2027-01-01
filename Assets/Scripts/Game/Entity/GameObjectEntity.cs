@@ -45,11 +45,11 @@ namespace Unity.Entities
         }
         Entity m_Entity;
 
-        // Creates the entity again if its world has been replaced
+        // Creates the entity again if it was destroyed while the GameObject stayed (see GameWorld.CleanECSWorld)
         public void EnsureEntity()
         {
-            if (enabled && gameObject.activeInHierarchy)
-                ReInitializeEntityManagerAndEntityIfNecessary();
+            if (enabled && gameObject.activeInHierarchy && m_World != null && (!m_World.IsCreated || !m_World.EntityManager.Exists(m_Entity)))
+                Initialize();
         }
 
         void ReInitializeEntityManagerAndEntityIfNecessary()
