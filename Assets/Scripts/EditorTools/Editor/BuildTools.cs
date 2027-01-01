@@ -284,8 +284,64 @@ public class BuildTools
             return false;
         }
 
+        var ok = true;
+        foreach (var build in builds)
+            ok &= CheckSubScenes(path + "/" + build.assetBundleName.ToLower(), build.assetNames);
+        if (!ok)
+            return false;
+
         Debug.Log("Scene cooking done");
         return true;
+    }
+
+    // Temporary: remove this and HasPlayerLayout when Unity fixes the bug below, see Documentation/FollowUps.md.
+    // After a level bundle was loaded in the Editor, Unity 7000.0.0b2 writes the editor-only fields of scripts into new
+    // bundles until the scripts are reloaded. Players then read the wrong SubScene id, so the level has no ground.
+    static bool CheckSubScenes(string bundlePath, string[] scenes)
+    {
+        var ok = true;
+        foreach (var subScene in scenes.SelectMany(s => AssetDatabase.GetDependencies(s, false)).Where(d => d.EndsWith(".unity")).Distinct())
+        {
+            if (HasPlayerLayout(bundlePath, AssetDatabase.AssetPathToGUID(subScene)))
+                continue;
+            Debug.LogError("Level bundle " + bundlePath + " is faulty, players cannot load its SubScene " + subScene
+                + ". Restart the Editor or recompile a script, then build again with Force rebuild on before entering Play mode");
+            ok = false;
+        }
+        return ok;
+    }
+
+    // Looks for a SubScene component with this scene id in an uncompressed bundle. In the player it is stored as
+    // script reference (ends with 8 bytes that are not 0), empty name (4), AutoLoadScene (4), scene id (16)
+    static bool HasPlayerLayout(string bundlePath, string guid)
+    {
+        const int before = 16;
+        var id = new byte[16];
+        for (var i = 0; i < id.Length; i++)
+            id[i] = Convert.ToByte(new string(new[] { guid[i * 2 + 1], guid[i * 2] }), 16);
+
+        var buffer = new byte[16 * 1024 * 1024];
+        var overlap = before + id.Length - 1;
+        using (var stream = File.OpenRead(bundlePath))
+        {
+            int read, kept = 0;
+            while ((read = stream.Read(buffer, kept, buffer.Length - kept)) > 0)
+            {
+                var count = kept + read;
+                for (var start = before; start < count; start++)
+                {
+                    var found = new ReadOnlySpan<byte>(buffer, start, count - start).IndexOf(id);
+                    if (found < 0)
+                        break;
+                    start += found;
+                    if (BitConverter.ToInt64(buffer, start - 16) != 0 && BitConverter.ToInt32(buffer, start - 8) == 0)
+                        return true;
+                }
+                kept = Math.Min(overlap, count);
+                Buffer.BlockCopy(buffer, count - kept, buffer, 0, kept);
+            }
+        }
+        return false;
     }
 
     static string GetBuildName()

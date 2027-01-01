@@ -109,6 +109,15 @@ This is a hard requirement for Unity 7: managed component access gives warnings 
 - **To check before switching:** Unity mainly adds it to baked companion objects and keeps track of those types internally. Test that adding it ourselves to the entity of an ordinary GameObject has no side effects.
 - **Outcomes, best first:** turn the script's data into plain components, so no reference is needed (as with `GameMode` and `PlayerState`); otherwise replace `ManagedRef<T>` with `CompanionComponent<T>`. Either way `ManagedRef.cs`, its binding table and its lines in `ComponentRegistration.cs` can go.
 
+## Faulty bundles after loading a level bundle in the Editor (Unity 7000.0.0b2)
+
+Found 2027-01-01. Once a level bundle has been loaded in the Editor (`preview level_00`), every bundle built afterwards also contains the saved `#if UNITY_EDITOR` fields of the scripts that were in it, until the scripts are reloaded. In `level_00` that is `SubScene` (Entities) and `ProbeVolumeBakingSet` (render pipeline). Players then read the wrong SubScene id: "entity header file couldn't be resolved", and characters fall through the ground.
+
+- **Steps to repeat:** reload the scripts, build `level_00`: good. Preview `level_00` from its bundle, leave Play mode, build again: faulty. Loading only the menu does no harm.
+- **Protection:** `BuildTools.CheckSubScenes` fails the bundle build when a SubScene id is not where the player reads it. A normal build keeps faulty files, even after a reload, so Force rebuild is needed.
+- **Not covered:** other scripts with such fields, and the asset bundles.
+- **To do:** report it to Unity (UUM-131294 is similar, marked fixed in 6.5), and test again with each new beta. The check can go when Unity fixes it; if `SubScene` gets other fields, the check must change too.
+
 ## FindObjectOfType deprecation (to do for Unity 7)
 
 `FindObjectOfType` and its variants are obsolete and have to be replaced as part of the move to Unity 7. Logged 2027-01-01. Checked by compiling each call against the three installed Editors:
@@ -139,6 +148,8 @@ Assessed 2026-12-15 by static inventory only, not yet run. Without a domain relo
 
 ## Small bugs
 
+- **`s_ConsoleUI == null` assert when Play mode stops while a level is loading (2027-01-01).** Most likely `ScenePostProcessor` adds a second `Game`, because `Game.game` is already gone, and `Console.Shutdown` does not clear `s_ConsoleUI`. Fix both: skip it while Play mode is ending, and clear the field.
+- **`PostProcessScene` is deprecated in Unity 7 (2027-01-01).** `ScenePostProcessor.cs` uses it; the replacement is `AssetPostprocessor.OnProcessScene`.
 - `ProjectileData.teamId` isn't sent to clients (seen 2026-12-31). When the server's copy replaces a client's predicted projectile, it takes over the collision checks (`UpdateProjectileFlag`, `ProjectileSystemsClient.cs`) with team 0. For a player on team 1, the client then checks against teammates instead of enemies. The server decides the damage, so only the projectile's path and impact on that client can look wrong. Older than the ECS conversions. Likely fix: copy `teamId` from the predicted projectile.
 - **`respawn` in preview while spectating gives an exception.** `PreviewGameLoop.CmdRespawn` reads `HealthStateData` of the controlled entity, and the spectator cam has none. Harmless, the command just does nothing. The server's version checks for a character first.
 - **`preview <level>` while a preview is already running in the Editor leaves you without a character.** The Editor keeps the old game loop running next to the new one (`Game.Update` only shuts it down in a player). Type `boot` first. The same goes for a second `serve`.
