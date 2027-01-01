@@ -303,7 +303,7 @@ public partial class GroundTest : BaseComponentSystem
         {
             var charPredictedState = charPredictedStateRO.ValueRO;
             var origin = charPredictedState.position + Vector3.up * startOffset;
-            rayCommands[idx] = new RaycastCommand(origin, Vector3.down, distance, m_mask);
+            rayCommands[idx] = new RaycastCommand(origin, Vector3.down, new QueryParameters(m_mask), distance);
             m_entityBuffer.Add(entity);
             idx++;
         }

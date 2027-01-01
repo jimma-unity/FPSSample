@@ -195,7 +195,7 @@ public partial class RaySphereQueryReciever : BaseComponentSystem
 
 			// Start environment test
 			var query = queryData.query;
-			envTestCommands[nQuery] = new RaycastCommand(query.origin, query.direction, query.distance, m_environmentMask);
+			envTestCommands[nQuery] = new RaycastCommand(query.origin, query.direction, new QueryParameters(m_environmentMask), query.distance);
 		}
 		var envTestHandle = RaycastCommand.ScheduleBatch(envTestCommands,envTestResults,10);
 		envTestHandle.Complete();
