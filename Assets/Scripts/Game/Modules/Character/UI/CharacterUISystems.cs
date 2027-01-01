@@ -71,13 +71,13 @@ public partial class UpdateCharacterUI : BaseComponentSystem
                 var characterEntity = m_ControlledEntity;
                 var charPresentation = EntityManager.GetComponentData<CharacterData>(characterEntity).presentation;
                 
-                if (EntityManager.HasComponent<CharacterUISetup>(charPresentation))
+                if (EntityManager.HasComponent<CharacterUIData>(charPresentation))
                 {
                     // TODO (mogensh) we should move UI setup out to Hero setup (or something similar clientside)
-                    var uiSetup = EntityManager.GetComponentObject<CharacterUISetup>(charPresentation);
-                    if (uiSetup.healthUIPrefab != null)
+                    var healthUIPrefab = EntityManager.GetComponentData<CharacterUIData>(charPresentation).healthUIPrefab.Value;
+                    if (healthUIPrefab != null)
                     {
-                        m_HealthUI = GameObject.Instantiate(uiSetup.healthUIPrefab);
+                        m_HealthUI = GameObject.Instantiate(healthUIPrefab);
                         m_HealthUI.transform.SetParent(m_HUD.transform, false);
                     }
                 }

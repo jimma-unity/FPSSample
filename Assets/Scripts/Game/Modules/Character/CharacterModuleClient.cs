@@ -24,22 +24,20 @@ public partial class CharacterLateUpdate : BaseComponentSystem
             var charPresentation = charPresentationRO.ValueRO;
 
             // Update visibility
-            if (EntityManager.HasComponent<CharacterEvents>(entity))
+            if (SystemAPI.HasComponent<CharacterEventsData>(entity))
             {
-                var footsteps = EntityManager.GetComponentObject<CharacterEvents>(entity);
-                footsteps.active = charPresentation.isVisible;
+                SystemAPI.GetComponentRW<CharacterEventsData>(entity).ValueRW.active = charPresentation.isVisible;
             }
 
             // Update nameplate
-            if (EntityManager.HasComponent<NamePlateOwner>(entity))
+            if (SystemAPI.HasComponent<NamePlateData>(entity))
             {
-                var namePlateOwner = EntityManager.GetComponentObject<NamePlateOwner>(entity);
                 var character = SystemAPI.GetComponent<CharacterData>(charPresentation.character);
                 var healthState = SystemAPI.GetComponent<HealthStateData>(charPresentation.character);
-                namePlateOwner.text = character.characterName;
-                namePlateOwner.team = character.teamId;
-                namePlateOwner.health = healthState.health;
-                namePlateOwner.visible = healthState.health > 0;
+                ref var namePlate = ref SystemAPI.GetComponentRW<NamePlateData>(entity).ValueRW;
+                namePlate.text = character.characterName;
+                namePlate.team = character.teamId;
+                namePlate.visible = healthState.health > 0;
             }
 
 

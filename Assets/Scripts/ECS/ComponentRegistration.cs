@@ -5,7 +5,6 @@
 //[assembly: RegisterGenericComponentType(typeof(InitializeComponentSystem<AnimStateController>))]
 [assembly: RegisterGenericComponentType(typeof(InitializeComponentSystem<AnimStateController>.SystemState))]
 [assembly: RegisterGenericComponentType(typeof(InitializeComponentSystem<RagdollOwner>.SystemState))]
-[assembly: RegisterGenericComponentType(typeof(InitializeComponentSystem<NamePlateOwner>.SystemState))]
 
 // JAPA ¯\_(ツ)_/¯ - These would ideally ultimately be removed (or at least partially) as it indicates
 // we are accessing types from ECS code that we ideally should not.

@@ -157,7 +157,7 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
             var charPredictedState = SystemAPI.GetComponent<CharacterPredictedData>(localPlayer.controlledEntity);
 
             var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(localPlayer.controlledEntity);
-            var character1P = EntityManager.GetComponentObject<Character1P>(firstPerson.char1P);
+            var character1P = SystemAPI.GetComponent<Character1PData>(firstPerson.char1P);
 
             // Check if this is first time update is called with this controlled entity
             var characterChanged = localPlayer.controlledEntity != controlledEntity;
@@ -202,9 +202,11 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
                     // Set camera position and adjust 1P char. As 1P char is scaled down we need to "up-scale" camera
                     // animation to world space. We dont want to upscale cam transform relative to 1PChar so we adjust
                     // position accordingly
-                    var camLocalOffset = character1P.cameraTransform.position - character1P.transform.position;
-                    var cameraRotationOffset = Quaternion.Inverse(character1P.transform.rotation)*character1P.cameraTransform.rotation;
-                    var camWorldOffset = camLocalOffset/character1P.transform.localScale.x;
+                    var root1P = character1P.root.Value;
+                    var cameraTransform1P = character1P.cameraTransform.Value;
+                    var camLocalOffset = cameraTransform1P.position - root1P.position;
+                    var cameraRotationOffset = Quaternion.Inverse(root1P.rotation)*cameraTransform1P.rotation;
+                    var camWorldOffset = camLocalOffset/root1P.localScale.x;
                     var camWorldPos = eyePos + camWorldOffset;
                     var charWorldPos = camWorldPos - camLocalOffset;
 
@@ -212,8 +214,8 @@ public partial class UpdateCharacterCamera : BaseComponentSystem
                     cameraSettings.rotation = userCommand.command.lookRotation * cameraRotationOffset;
 
                     // Character1P is on the root of the 1P char
-                    character1P.transform.position = charWorldPos;
-                    character1P.transform.rotation = userCommand.command.lookRotation;
+                    root1P.position = charWorldPos;
+                    root1P.rotation = userCommand.command.lookRotation;
 
                     break;
                 }

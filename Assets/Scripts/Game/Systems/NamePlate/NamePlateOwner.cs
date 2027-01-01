@@ -5,27 +5,44 @@ using Unity.Entities;
 using UnityEngine.Profiling;
 using System.Collections.Generic;
 
+public struct NamePlateData : IComponentData
+{
+	public UnityObjectRef<NamePlate> namePlatePrefab;
+	public UnityObjectRef<Transform> namePlateTransform;
+	public UnityObjectRef<NamePlate> namePlate;
+	public bool visible;
+	public FixedString64Bytes text;
+	public int team;
+}
+
 [DisallowMultipleComponent]
-public class NamePlateOwner : MonoBehaviour
+public class NamePlateOwner : MonoBehaviour, IEntitySetup
 {
 	public NamePlate namePlatePrefab;		
 	public Transform namePlateTransform;
 
-	[NonSerialized] public bool visible = true;
-	[NonSerialized] public FixedString64Bytes text;
-	[NonSerialized] public int team;
-	[NonSerialized] public float health;
-	[NonSerialized] public NamePlate namePlate;
+	public void SetupEntity(EntityManager entityManager, Entity entity)
+	{
+		entityManager.AddComponentData(entity, new NamePlateData
+		{
+			namePlatePrefab = namePlatePrefab,
+			namePlateTransform = namePlateTransform,
+			visible = true,
+		});
+	}
 }
 
 [DisableAutoCreation]
-public partial class HandleNamePlateSpawn : InitializeComponentSystem<NamePlateOwner>
+public partial class HandleNamePlateSpawn : InitializeComponentDataSystem<NamePlateData, HandleNamePlateSpawn.Initialized>
 {
+	public struct Initialized : IComponentData {}
+
 	public HandleNamePlateSpawn(GameWorld world) : base(world) {}
 
-	protected override void Initialize(Entity entity, NamePlateOwner component)
+	protected override void Initialize(Entity entity, NamePlateData component)
 	{
-		component.namePlate = GameObject.Instantiate(component.namePlatePrefab);
+		component.namePlate = GameObject.Instantiate(component.namePlatePrefab.Value);
+		EntityManager.SetComponentData(entity, component);
 	}
 }
 
@@ -36,13 +53,12 @@ public partial class HandleNamePlateDespawn : BaseComponentSystem
 
 	protected override void OnUpdate()
 	{
-		foreach (var componentC in
-				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<NamePlateOwner>>()
+		foreach (var plateOwnerRW in
+				SystemAPI.Query<RefRW<NamePlateData>>()
 				    .WithAll<DespawningEntity>())
 		{
-			var component = componentC.Value;
-			GameObject.Destroy(component.namePlate.gameObject);
-			component.namePlate = null;
+			GameObject.Destroy(plateOwnerRW.ValueRO.namePlate.Value.gameObject);
+			plateOwnerRW.ValueRW.namePlate = default;
 		}
 	}
 }
@@ -66,17 +82,18 @@ public partial class UpdateNamePlates : BaseComponentSystem
 		if (!localPlayer.TryGetPlayerState(EntityManager, out var playerState))
 			return;
 
-		foreach (var (plateOwnerC, charPresentationRO) in
-				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<NamePlateOwner>, RefRO<CharacterPresentationData>>())
+		foreach (var (plateOwnerRO, charPresentationRO) in
+				SystemAPI.Query<RefRO<NamePlateData>, RefRO<CharacterPresentationData>>())
 		{
-			var plateOwner = plateOwnerC.Value;
-			if (plateOwner.namePlate == null)
+			var plateOwner = plateOwnerRO.ValueRO;
+			var namePlate = plateOwner.namePlate.Value;
+			if (namePlate == null)
 			{
 				GameDebug.LogError("namePlateOwner.namePlate == null");
 				continue;
 			}
 
-			var root = plateOwner.namePlate.namePlateRoot.gameObject;
+			var root = namePlate.namePlateRoot.gameObject;
 
             if (IngameHUD.showHud.IntValue == 0)
             {
@@ -101,7 +118,7 @@ public partial class UpdateNamePlates : BaseComponentSystem
 
             // Dont show nameplate behinds
             var camera = Game.game.TopCamera();// Camera.allCameras[0];
-			var platePosWorld = plateOwner.namePlateTransform.position;
+			var platePosWorld = plateOwner.namePlateTransform.Value.position;
 			var screenPos = camera.WorldToScreenPoint(platePosWorld);
 			if (screenPos.z < 0)	
 			{
@@ -128,24 +145,24 @@ public partial class UpdateNamePlates : BaseComponentSystem
 				continue;
 			}
 				
-			plateOwner.namePlate.namePlateRoot.transform.position = screenPos;
+			namePlate.namePlateRoot.transform.position = screenPos;
 
 			// Update icon
 			var showIcon = friendly;
-			SetActiveIfNeeded(plateOwner.namePlate.icon.gameObject,showIcon);
+			SetActiveIfNeeded(namePlate.icon.gameObject,showIcon);
 			if (showIcon)
 			{
-				plateOwner.namePlate.icon.color = color;
+				namePlate.icon.color = color;
 			}
 
 			// Update name text
-			var inNameTextDist = distance <= plateOwner.namePlate.maxNameDistance;
+			var inNameTextDist = distance <= namePlate.maxNameDistance;
 			var showNameText = !occluded && inNameTextDist;
-			SetActiveIfNeeded(plateOwner.namePlate.nameText.gameObject,showNameText);
+			SetActiveIfNeeded(namePlate.nameText.gameObject,showNameText);
 			if (showNameText)
 			{
-				plateOwner.namePlate.nameText.Set(plateOwner.text);
-				plateOwner.namePlate.nameText.color = color;
+				namePlate.nameText.Set(plateOwner.text);
+				namePlate.nameText.color = color;
 			}
 			
 			SetActiveIfNeeded(root,true);

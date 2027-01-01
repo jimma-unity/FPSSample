@@ -5,7 +5,21 @@ using Unity.Entities;
 using UnityEngine.Playables;
 
 
-public class ItemActionTimelineTrigger : MonoBehaviour  
+public struct ItemActionTimelineData : IComponentData
+{
+    public CharacterPredictedData.Action prevAction;
+    public int prevActionTick;
+    public UnityObjectRef<PlayableDirector> currentTimeline;
+}
+
+[InternalBufferCapacity(0)]
+public struct ItemActionTimelineElement : IBufferElementData
+{
+    public CharacterPredictedData.Action action;
+    public UnityObjectRef<PlayableDirector> director;
+}
+
+public class ItemActionTimelineTrigger : MonoBehaviour, IEntitySetup
 {
     [Serializable]
     public struct ActionTimelines
@@ -15,19 +29,15 @@ public class ItemActionTimelineTrigger : MonoBehaviour
     }
     public ActionTimelines[] actionTimelines;
 
-    public Dictionary<CharacterPredictedData.Action, PlayableDirector> m_actionTimelines = new Dictionary<CharacterPredictedData.Action, PlayableDirector>();
-    public PlayableDirector m_currentActionTimeline = null;
-    public CharacterPredictedData.Action m_prevAction;
-    public int m_prevActionTick;
-
-    void Awake()
+    public void SetupEntity(EntityManager entityManager, Entity entity)
     {
+        entityManager.AddComponentData(entity, new ItemActionTimelineData());
+        var timelines = entityManager.AddBuffer<ItemActionTimelineElement>(entity);
         foreach (var map in actionTimelines) 
         {
             if(map.director != null)
-                m_actionTimelines.Add(map.action, map.director);
+                timelines.Add(new ItemActionTimelineElement { action = map.action, director = map.director });
         }
-            
     }
 }
 
@@ -39,43 +49,46 @@ public partial class UpdateItemActionTimelineTrigger : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (charPresentationRO, behaviorC) in
-                 SystemAPI.Query<RefRO<CharacterPresentationData>, SystemAPI.ManagedAPI.UnityEngineComponent<ItemActionTimelineTrigger>>()
+        foreach (var (charPresentationRO, stateRW, timelines) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, RefRW<ItemActionTimelineData>, DynamicBuffer<ItemActionTimelineElement>>()
                      .WithNone<DespawningEntity>())
         {
             var charPresentation = charPresentationRO.ValueRO;
-            var behavior = behaviorC.Value;
 
             if (!charPresentation.isVisible)
                 continue;
 
             var animState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);
-            Update(behavior, animState);
+            Update(ref stateRW.ValueRW, timelines, animState);
         }
     }
 
 
-    public static void Update(ItemActionTimelineTrigger behavior, CharacterInterpolatedData animState)
+    static void Update(ref ItemActionTimelineData state, DynamicBuffer<ItemActionTimelineElement> timelines, in CharacterInterpolatedData animState)
     {
-        var newAction = behavior.m_prevAction != animState.charAction;
-        var newActionTick = behavior.m_prevActionTick != animState.charActionTick;
+        var newAction = state.prevAction != animState.charAction;
+        var newActionTick = state.prevActionTick != animState.charActionTick;
         if (newAction || newActionTick)
         {
-            PlayableDirector director;
-            if (behavior.m_actionTimelines.TryGetValue(animState.charAction, out director))
+            foreach (var timeline in timelines)
             {
-                if (behavior.m_currentActionTimeline != null && director != behavior.m_currentActionTimeline)
+                if (timeline.action != animState.charAction)
+                    continue;
+
+                var director = timeline.director.Value;
+                var currentTimeline = state.currentTimeline.Value;
+                if (currentTimeline != null && director != currentTimeline)
                 {
-                    behavior.m_currentActionTimeline.Stop();
+                    currentTimeline.Stop();
                 }
 
-                behavior.m_currentActionTimeline = director;
-                behavior.m_currentActionTimeline.time = 0;
-
-                behavior.m_currentActionTimeline.Play();
+                state.currentTimeline = director;
+                director.time = 0;
+                director.Play();
+                break;
             }
         }
-        behavior.m_prevAction = animState.charAction;
-        behavior.m_prevActionTick = animState.charActionTick;
+        state.prevAction = animState.charAction;
+        state.prevActionTick = animState.charActionTick;
     }
 }

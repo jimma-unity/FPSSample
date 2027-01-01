@@ -6,50 +6,29 @@ using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.Serialization;
 
-[DisallowMultipleComponent]
-public class CharacterEvents : MonoBehaviour
+public struct CharacterEventsData : IComponentData
 {
-	public float minFootstepInterval = 0.2f;
-	public SoundDef footstepLeft;
-	public SoundDef footstepRight;
-    [FormerlySerializedAs("landSound")]
-    public SoundDef land;
-	[FormerlySerializedAs("doubleJumpSound")]
-	public SoundDef doubleJump;
-	[FormerlySerializedAs("jumpStartSound")]
-	public SoundDef jumpStart;
-	
+	public float minFootstepInterval;
+	public UnityObjectRef<SoundDef> footstepLeft;
+	public UnityObjectRef<SoundDef> footstepRight;
+	public UnityObjectRef<SoundDef> land;
+	public UnityObjectRef<SoundDef> doubleJump;
+	public UnityObjectRef<SoundDef> jumpStart;
+	public UnityObjectRef<Transform> soundParent;
+
 	public CharacterPredictedData.LocoState previousLocoState;
-	
-	[NonSerialized] public bool active = false;
-	[NonSerialized] public bool nextFootLeft;
-	[NonSerialized] public float lastFootstepTime;
-	
-	[NonSerialized] public bool onFootDown;
-	[NonSerialized] public bool onLand;
-	[NonSerialized] public bool onDoubleJump;
-	[NonSerialized] public bool onJumpStart;	
 
-    void OnCharEvent(AnimationEvent e)
-    {
-        switch (e.stringParameter)
-        {
-            case "FootDown":
-                onFootDown = true;
-                break;
-            case "LeftFootDown":
-                onFootDown = true;
-                break;
-            case "RightFootDown":
-                onFootDown = true;
-                break;
-            case "Land":
-                onLand = true;
-                break;
-        }  
-    }
+	public bool active;
+	public bool nextFootLeft;
+	public float lastFootstepTime;
 
-	public void GenerateStateChangeEvents(ref CharacterInterpolatedData animState)
+	// Set by animation events and state changes, cleared when the sound is played
+	public bool onFootDown;
+	public bool onLand;
+	public bool onDoubleJump;
+	public bool onJumpStart;
+
+	public void GenerateStateChangeEvents(in CharacterInterpolatedData animState)
 	{
 		if (animState.charLocoState != previousLocoState)
 
@@ -79,20 +58,74 @@ public class CharacterEvents : MonoBehaviour
 	}
 }
 
+[DisallowMultipleComponent]
+public class CharacterEvents : MonoBehaviour, IEntitySetup
+{
+	public float minFootstepInterval = 0.2f;
+	public SoundDef footstepLeft;
+	public SoundDef footstepRight;
+    [FormerlySerializedAs("landSound")]
+    public SoundDef land;
+	[FormerlySerializedAs("doubleJumpSound")]
+	public SoundDef doubleJump;
+	[FormerlySerializedAs("jumpStartSound")]
+	public SoundDef jumpStart;
+
+	public void SetupEntity(EntityManager entityManager, Entity entity)
+	{
+		entityManager.AddComponentData(entity, new CharacterEventsData
+		{
+			minFootstepInterval = minFootstepInterval,
+			footstepLeft = footstepLeft,
+			footstepRight = footstepRight,
+			land = land,
+			doubleJump = doubleJump,
+			jumpStart = jumpStart,
+			soundParent = transform,
+		});
+	}
+
+	// Animation event, sent by the Animator
+    void OnCharEvent(AnimationEvent e)
+    {
+        if (!TryGetComponent<GameObjectEntity>(out var gameObjectEntity))
+            return;
+
+        var entity = gameObjectEntity.Entity;
+        var entityManager = gameObjectEntity.EntityManager;
+        if (!entityManager.HasComponent<CharacterEventsData>(entity))
+            return;
+
+        var charEvents = entityManager.GetComponentData<CharacterEventsData>(entity);
+        switch (e.stringParameter)
+        {
+            case "FootDown":
+            case "LeftFootDown":
+            case "RightFootDown":
+                charEvents.onFootDown = true;
+                break;
+            case "Land":
+                charEvents.onLand = true;
+                break;
+        }
+        entityManager.SetComponentData(entity, charEvents);
+    }
+}
+
 
 [DisableAutoCreation]
 public partial class HandleCharacterEvents : SystemBase
 {
 	protected override void OnUpdate()
 	{
-		foreach (var (charEventsC, charPresentationRO) in
-				SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterEvents>, RefRO<CharacterPresentationData>>())
+		foreach (var (charEventsRW, charPresentationRO) in
+				SystemAPI.Query<RefRW<CharacterEventsData>, RefRO<CharacterPresentationData>>())
 		{
-			var charEvents = charEventsC.Value;
+			ref var charEvents = ref charEventsRW.ValueRW;
 			var charPresentation = charPresentationRO.ValueRO;
 
 			var presentationState = SystemAPI.GetComponent<CharacterInterpolatedData>(charPresentation.character);  
-			charEvents.GenerateStateChangeEvents(ref presentationState);
+			charEvents.GenerateStateChangeEvents(presentationState);
 			
 			//Fire sounds based on active events
 			if (!charEvents.active)
@@ -100,14 +133,15 @@ public partial class HandleCharacterEvents : SystemBase
 
 			// TODO clear events first frame active, so we dont fire all events accumulated while inactive
 			
-			GameDebug.Assert(charEvents.footstepLeft && charEvents.footstepRight, "Footstep on {0} not set up", charEvents);
+			var soundParent = charEvents.soundParent.Value;
+			GameDebug.Assert(charEvents.footstepLeft.Value && charEvents.footstepRight.Value, "Footstep on {0} not set up", soundParent);
 
 			if (charEvents.onFootDown)
 			{
 				if (SystemAPI.Time.ElapsedTime > charEvents.lastFootstepTime + charEvents.minFootstepInterval)
 				{
 					var sound = charEvents.nextFootLeft ? charEvents.footstepLeft : charEvents.footstepRight;
-					Game.SoundSystem.Play(sound, charEvents.transform);
+					Game.SoundSystem.Play(sound.Value, soundParent);
 					charEvents.nextFootLeft = !charEvents.nextFootLeft;
 					charEvents.lastFootstepTime = (float)SystemAPI.Time.ElapsedTime;
 				}
@@ -117,28 +151,27 @@ public partial class HandleCharacterEvents : SystemBase
 
 			if (charEvents.onLand)
 			{
-				if (charEvents.land != null)
+				if (charEvents.land.Value != null)
 				{
-					Game.SoundSystem.Play(charEvents.land, charEvents.transform);
-					charEvents.onLand = false;
+					Game.SoundSystem.Play(charEvents.land.Value, soundParent);
 					charEvents.onLand = false;
 				}
 			}
 
 			if (charEvents.onDoubleJump)
 			{
-				if (charEvents.doubleJump != null)
+				if (charEvents.doubleJump.Value != null)
 				{
-					Game.SoundSystem.Play(charEvents.doubleJump, charEvents.transform);
+					Game.SoundSystem.Play(charEvents.doubleJump.Value, soundParent);
 					charEvents.onDoubleJump = false;
 				}
 			}
 
 			if (charEvents.onJumpStart)
 			{
-				if (charEvents.jumpStart != null)
+				if (charEvents.jumpStart.Value != null)
 				{
-					Game.SoundSystem.Play(charEvents.jumpStart, charEvents.transform);
+					Game.SoundSystem.Play(charEvents.jumpStart.Value, soundParent);
 					charEvents.onJumpStart = false;
 				}
 			}
