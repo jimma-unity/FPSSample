@@ -12,44 +12,6 @@ public abstract partial class BaseComponentSystem : SystemBase
     readonly protected GameWorld m_world;
 }
 
-public abstract partial class InitializeComponentSystem<T> : BaseComponentSystem
-	where T : MonoBehaviour
-{
-	public struct SystemState : IComponentData {}
-	EntityQuery IncomingGroup;
-	
-	public InitializeComponentSystem(GameWorld world) : base(world) {}
-
-	protected override void OnCreate()
-	{
-		base.OnCreate();
-		IncomingGroup = GetEntityQuery(typeof(T),ComponentType.Exclude<SystemState>());
-	}
-    
-	protected override void OnUpdate()
-	{
-		var incomingEntityArray = IncomingGroup.ToEntityArray(Allocator.TempJob);
-		var ecb = new EntityCommandBuffer(Allocator.TempJob);
-		if (incomingEntityArray.Length > 0)
-		{
-			var incomingComponentArray = IncomingGroup.ToComponentArray<T>();
-			for (var i = 0; i < incomingComponentArray.Length; i++)
-			{
-				var entity = incomingEntityArray[i];
-				ecb.AddComponent(entity,new SystemState());
-
-				Initialize(entity, incomingComponentArray[i]);
-			}
-		}
-		
-		ecb.Playback(EntityManager);
-		ecb.Dispose();
-		incomingEntityArray.Dispose();
-	}
-
-	protected abstract void Initialize(Entity entity, T component);
-}
-
 public abstract partial class InitializeComponentDataSystem<T,K> : BaseComponentSystem
 	where T : unmanaged, IComponentData
 	where K : unmanaged, IComponentData

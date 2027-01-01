@@ -2,7 +2,6 @@
 
 // JAPA ¯\_(ツ)_/¯ - No idea why this was necessary before but now needs to be commented. To investigate.
 //[assembly: RegisterGenericComponentType(typeof(InitializeComponentGroupSystem<Character, HandleCharacterSpawn.Initialized>))]
-[assembly: RegisterGenericComponentType(typeof(InitializeComponentSystem<RagdollOwner>.SystemState))]
 
 // JAPA ¯\_(ツ)_/¯ - These would ideally ultimately be removed (or at least partially) as it indicates
 // we are accessing types from ECS code that we ideally should not.

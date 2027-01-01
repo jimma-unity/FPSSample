@@ -1,9 +1,20 @@
-﻿using System;
-using Unity.Entities;
+﻿using Unity.Entities;
 using UnityEngine;
 
 [RequireComponent(typeof(Skeleton))]  
-public class RagdollOwner : MonoBehaviour
+public class RagdollOwner : MonoBehaviour, IEntitySetup
+{
+    [Tooltip("The skeleton group of a Ragdoll Prefab")]
+    public GameObject m_RagdollPrefab;
+
+    public void SetupEntity(EntityManager entityManager, Entity entity)
+    {
+        entityManager.AddComponentData(entity, new RagdollData { prefab = m_RagdollPrefab });
+        entityManager.AddBuffer<RagdollBone>(entity);
+    }
+}
+
+public struct RagdollData : IComponentData
 {
     public enum Phase
     {
@@ -11,58 +22,61 @@ public class RagdollOwner : MonoBehaviour
         PoseSampled,
         Active,
     }
-    public Phase phase = Phase.Inactive;
+    public Phase phase;
+    public float timeUntilStart;
+    public UnityObjectRef<GameObject> prefab;
+    public UnityObjectRef<GameObject> instance;
+}
 
-    [NonSerialized] public float timeUntilStart = 0.0f;
-
-    [Tooltip("The skeleton group of a Ragdoll Prefab")]
-    public GameObject m_RagdollPrefab;
-    public GameObject ragdollInstance;
-
-    public Skeleton ragdollSkeleton;
-    public Transform[] targeteBones;
-    public Vector3[] lastBonePositions;
-    public Quaternion[] lastBoneRotations;
+// One per ragdoll bone that the character's skeleton has too. Filled when the ragdoll is created
+[InternalBufferCapacity(0)]
+public struct RagdollBone : IBufferElementData
+{
+    public UnityObjectRef<Transform> target;
+    public UnityObjectRef<Transform> ragdoll;
+    public Vector3 lastPosition;
+    public Quaternion lastRotation;
 }
 
 
 [DisableAutoCreation]
-public partial class HandleRagdollSpawn : InitializeComponentSystem<RagdollOwner>
+public partial class HandleRagdollSpawn : InitializeComponentDataSystem<RagdollData, HandleRagdollSpawn.Initialized>
 {
+    public struct Initialized : IComponentData {}
+
     public HandleRagdollSpawn(GameWorld gameWorld, GameObject systemRoot) : base(gameWorld)
     {
         m_SystemRoot = systemRoot;
     }
 
-    protected override void Initialize(Entity entity, RagdollOwner ragdoll)
+    protected override void Initialize(Entity entity, RagdollData ragdoll)
     {
+        var targetSkeleton = EntityManager.GetComponentData<ManagedRef<Skeleton>>(entity).Value.Value;
+
         // Create ragdoll instance
-        ragdoll.ragdollInstance = GameObject.Instantiate(ragdoll.m_RagdollPrefab);
-        ragdoll.ragdollInstance.SetActive(false);
-        ragdoll.ragdollInstance.name = ragdoll.gameObject.name + "_Ragdoll";
+        var instance = GameObject.Instantiate(ragdoll.prefab.Value);
+        instance.SetActive(false);
+        instance.name = targetSkeleton.gameObject.name + "_Ragdoll";
             
         if(m_SystemRoot != null)
-            ragdoll.ragdollInstance.transform.SetParent(m_SystemRoot.transform);
+            instance.transform.SetParent(m_SystemRoot.transform);
 
-        ragdoll.ragdollSkeleton = ragdoll.ragdollInstance.GetComponent<Skeleton>();
+        ragdoll.instance = instance;
+        EntityManager.SetComponentData(entity, ragdoll);
 
-        Skeleton targetSkeleton = ragdoll.GetComponent<Skeleton>();
+        var ragdollSkeleton = instance.GetComponent<Skeleton>();
+        var bones = EntityManager.GetBuffer<RagdollBone>(entity);
 
-        int boneCount = ragdoll.ragdollSkeleton.bones.Length;
-        ragdoll.targeteBones = new Transform[boneCount];
-        ragdoll.lastBonePositions = new Vector3[boneCount];
-        ragdoll.lastBoneRotations = new Quaternion[boneCount];
-
-        for (var i = 0; i < ragdoll.ragdollSkeleton.bones.Length; i++)
+        for (var i = 0; i < ragdollSkeleton.bones.Length; i++)
         {
-            var targetBoneIndex = targetSkeleton.GetBoneIndex(ragdoll.ragdollSkeleton.nameHashes[i]);
+            var targetBoneIndex = targetSkeleton.GetBoneIndex(ragdollSkeleton.nameHashes[i]);
             if (targetBoneIndex == -1)
             {
-//                    GameDebug.LogError("Ragdoll bone could not be mapped. Bone name:" + ragdoll.ragdollSkeleton.m_Bones[i].name);
+//                    GameDebug.LogError("Ragdoll bone could not be mapped. Bone name:" + ragdollSkeleton.bones[i].name);
                 continue;
             }
 
-            ragdoll.targeteBones[i] = targetSkeleton.bones[targetBoneIndex];
+            bones.Add(new RagdollBone { target = targetSkeleton.bones[targetBoneIndex], ragdoll = ragdollSkeleton.bones[i] });
         }
     }
 
@@ -78,11 +92,11 @@ public partial class HandleRagdollDespawn : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var ragdollC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<RagdollOwner>>()
+        foreach (var ragdollRO in
+                 SystemAPI.Query<RefRO<RagdollData>>()
                      .WithAll<DespawningEntity>())
         {
-            GameObject.Destroy(ragdollC.Value.ragdollInstance);
+            GameObject.Destroy(ragdollRO.ValueRO.instance.Value);
         }
     }
 }
@@ -97,14 +111,16 @@ public partial class UpdateRagdolls : BaseComponentSystem
     {
         // Ragdoll instances are plain GameObject.Instantiate copies with no GameObjectEntity,
         // so SetActive(true) in IntializeRagdoll does not create entities
-        foreach (var (charPresentationRO, ragdollOwnerC) in
-                 SystemAPI.Query<RefRO<CharacterPresentationData>, SystemAPI.ManagedAPI.UnityEngineComponent<RagdollOwner>>()
-                     .WithNone<DespawningEntity>())
+        foreach (var (charPresentationRO, ragdollRW, bonesRW, entity) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, RefRW<RagdollData>, DynamicBuffer<RagdollBone>>()
+                     .WithNone<DespawningEntity>()
+                     .WithEntityAccess())
         {
             var charPresentation = charPresentationRO.ValueRO;
-            var ragdollOwner = ragdollOwnerC.Value;
+            ref var ragdoll = ref ragdollRW.ValueRW;
+            var bones = bonesRW;
 
-            GameDebug.Assert(ragdollOwner.ragdollInstance != null, "Ragdoll instance is NULL for object: {0}", ragdollOwner.gameObject);
+            GameDebug.Assert(ragdoll.instance.Value != null, "Ragdoll instance is NULL for entity: {0}", entity);
             GameDebug.Assert(EntityManager.Exists(charPresentation.character), "CharPresentation character does not exist");
             GameDebug.Assert(EntityManager.HasComponent<RagdollStateData>(charPresentation.character), "CharPresentation character does not have RagdollState");
 
@@ -112,79 +128,78 @@ public partial class UpdateRagdolls : BaseComponentSystem
             if (ragdollState.ragdollActive == 0)
                 continue;
 
-            switch (ragdollOwner.phase)
+            switch (ragdoll.phase)
             {
-                case RagdollOwner.Phase.Inactive:
+                case RagdollData.Phase.Inactive:
 
-                    ragdollOwner.timeUntilStart -= m_world.frameDuration;
+                    ragdoll.timeUntilStart -= m_world.frameDuration;
 
-                    if(ragdollOwner.timeUntilStart <= m_world.worldTime.tickInterval)
+                    if(ragdoll.timeUntilStart <= m_world.worldTime.tickInterval)
                     {
                         // Store bone transforms so they can be used to calculate bone velocity next frame
-                        for (int boneIndex = 0; boneIndex < ragdollOwner.targeteBones.Length; boneIndex++)
+                        for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
                         {
-                            if (ragdollOwner.targeteBones[boneIndex] == null)
-                                continue;
-
-                            ragdollOwner.lastBonePositions[boneIndex] = ragdollOwner.targeteBones[boneIndex].position;
-                            ragdollOwner.lastBoneRotations[boneIndex] = ragdollOwner.targeteBones[boneIndex].rotation;
+                            ref var bone = ref bones.ElementAt(boneIndex);
+                            var target = bone.target.Value;
+                            bone.lastPosition = target.position;
+                            bone.lastRotation = target.rotation;
                         }
 
-                        ragdollOwner.phase = RagdollOwner.Phase.PoseSampled;
+                        ragdoll.phase = RagdollData.Phase.PoseSampled;
                     }
 
                     break;
-                case RagdollOwner.Phase.PoseSampled:
+                case RagdollData.Phase.PoseSampled:
 
-                    IntializeRagdoll(ragdollOwner, true, ragdollState.impulse);
-                    ragdollOwner.phase = RagdollOwner.Phase.Active;
+                    IntializeRagdoll(ragdoll.instance.Value, bones, true, ragdollState.impulse);
+                    ragdoll.phase = RagdollData.Phase.Active;
 
                     break;
-                case RagdollOwner.Phase.Active:
+                case RagdollData.Phase.Active:
 
-                    for (int boneIndex = 0; boneIndex < ragdollOwner.targeteBones.Length; boneIndex++)
+                    for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
                     {
-                        if (ragdollOwner.targeteBones[boneIndex] == null)
-                            continue;
-
-                        ragdollOwner.targeteBones[boneIndex].position = ragdollOwner.ragdollSkeleton.bones[boneIndex].position;
-                        ragdollOwner.targeteBones[boneIndex].rotation = ragdollOwner.ragdollSkeleton.bones[boneIndex].rotation;
+                        var target = bones[boneIndex].target.Value;
+                        var ragdollBone = bones[boneIndex].ragdoll.Value;
+                        target.position = ragdollBone.position;
+                        target.rotation = ragdollBone.rotation;
                     }
                     break;
             }
         }
     }
 
-    void IntializeRagdoll(RagdollOwner ragdollOwner, bool useAnimSpeed, Vector3 impulse)
+    void IntializeRagdoll(GameObject ragdollInstance, DynamicBuffer<RagdollBone> bones, bool useAnimSpeed, Vector3 impulse)
     {
-        ragdollOwner.ragdollInstance.SetActive(true);
+        ragdollInstance.SetActive(true);
 
         // Setup ragdoll
         var invFrameTime = 1.0f / m_world.frameDuration;
-        for (int boneIndex = 0; boneIndex < ragdollOwner.targeteBones.Length; boneIndex++)
+        for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
         {
-            if (ragdollOwner.targeteBones[boneIndex] == null)
-                continue;
+            var bone = bones[boneIndex];
+            var target = bone.target.Value;
+            var ragdollBone = bone.ragdoll.Value;
 
             // Set start position
-            var position = ragdollOwner.targeteBones[boneIndex].position;
-            var rotation = ragdollOwner.targeteBones[boneIndex].rotation;
-            ragdollOwner.ragdollSkeleton.bones[boneIndex].position = position;
-            ragdollOwner.ragdollSkeleton.bones[boneIndex].rotation = rotation;
+            var position = target.position;
+            var rotation = target.rotation;
+            ragdollBone.position = position;
+            ragdollBone.rotation = rotation;
 
             // Set bone velocity
-            var rigidBody = ragdollOwner.ragdollSkeleton.bones[boneIndex].GetComponent<Rigidbody>();
+            var rigidBody = ragdollBone.GetComponent<Rigidbody>();
             if (rigidBody == null) 
                 continue;   
 
             if (useAnimSpeed)
             {
-                var torque = (Quaternion.Inverse(ragdollOwner.lastBoneRotations[boneIndex]) * rotation).eulerAngles * invFrameTime;
+                var torque = (Quaternion.Inverse(bone.lastRotation) * rotation).eulerAngles * invFrameTime;
                 rigidBody.AddTorque(torque, ForceMode.VelocityChange);
             }
             
             var velocity = Vector3.zero;
-            //velocity += (position - ragdollOwner.lastBonePositions[boneIndex]) * invFrameTime;
+            //velocity += (position - bone.lastPosition) * invFrameTime;
             velocity += impulse; 
             rigidBody.AddForce(velocity, ForceMode.VelocityChange);
         }
