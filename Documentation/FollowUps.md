@@ -99,6 +99,24 @@ This is a hard requirement for Unity 7: managed component access gives warnings 
 - **To check before switching:** Unity mainly adds it to baked companion objects and keeps track of those types internally. Test that adding it ourselves to the entity of an ordinary GameObject has no side effects.
 - **Outcomes, best first:** turn the script's data into plain components, so no reference is needed (as with `GameMode` and `PlayerState`); otherwise replace `ManagedRef<T>` with `CompanionComponent<T>`. Either way `ManagedRef.cs`, its binding table and its lines in `ComponentRegistration.cs` can go.
 
+## FindObjectOfType deprecation (to do for Unity 7)
+
+`FindObjectOfType` and its variants are obsolete and have to be replaced as part of the move to Unity 7. Logged 2027-01-01. Checked by compiling each call against the three installed Editors:
+
+Call | Our uses | 6000.3.30f1 | 6.7.0f1 and 7.0.0b2 | Replace with
+---|---|---|---|---
+`FindObjectOfType` | 1 | warning | warning | `FindAnyObjectByType`
+`FindObjectsOfType` | 12 | warning | warning | `FindObjectsByType`
+`FindObjectsByType(FindObjectsSortMode.None)` | 5 | fine | warning | `FindObjectsByType` without the sort mode
+`FindFirstObjectByType` | 0 | fine | warning | `FindAnyObjectByType`
+
+- **Still warnings in 7.0.0b2, not compile errors.** Check again with the final 7.0, since they could become errors or be removed.
+- **Now, in 6000.3:** replace the first two rows. Use `FindAnyObjectByType`, not `FindFirstObjectByType`, which the 6000.3 warning also suggests but which is obsolete later.
+- **Only after upgrading:** `FindObjectsByType` without a sort mode doesn't exist in 6000.3, so all of those calls need a second, mechanical edit.
+- **Order:** `FindObjectsOfType` sorts its results and the replacement doesn't. From reading the code, none of our calls needs the order. `MenuButton` and `CharacterDebugWindow` take the first result, so check those two.
+- **Where, in the game:** `Game.cs`, `LevelManager.cs` (2), `GameWorld.cs`, `GameModeSystemServer.cs`, `MenuButton.cs`, `SoundSystem.cs`. **In Editor tools:** `CharacterDebugWindow.cs`, `FindTools.cs` (2), `SnapGridManager.cs`, `RefreshLightProbesVolumes.cs`, `MaterialPropertyOverrideAssetEditor.cs` (2), `ClearAllReflectionProbesToBlack.cs`, `ExtractionScript.cs` (2), `ProjectLODLightmapManager.cs`.
+- `Resources.FindObjectsOfTypeAll` (used in `Game.cs`) is not affected.
+
 ## CoreCLR readiness (statics surviving Play mode)
 
 Assessed 2026-12-15 by static inventory only, not yet run. Without a domain reload between Play sessions (CoreCLR, or today's "Enter Play Mode Options → Do not reload Domain"), static state carries over. Most of the ~112 runtime mutable statics are harmless scratch buffers or lookup tables, and most registries, native containers and the `GameDebug` log hook are already torn down properly. Known problems:
