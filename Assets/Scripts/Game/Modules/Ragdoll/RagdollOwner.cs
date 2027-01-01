@@ -194,8 +194,7 @@ public partial class UpdateRagdolls : BaseComponentSystem
 
             if (useAnimSpeed)
             {
-                var torque = (Quaternion.Inverse(bone.lastRotation) * rotation).eulerAngles * invFrameTime;
-                rigidBody.AddTorque(torque, ForceMode.VelocityChange);
+                rigidBody.AddTorque(GetAngularVelocity(bone.lastRotation, rotation, invFrameTime), ForceMode.VelocityChange);
             }
             
             var velocity = Vector3.zero;
@@ -204,6 +203,15 @@ public partial class UpdateRagdolls : BaseComponentSystem
             rigidBody.AddForce(velocity, ForceMode.VelocityChange);
         }
    
+    }
+
+    // World space, in radians per second, taking the short way round
+    static Vector3 GetAngularVelocity(Quaternion from, Quaternion to, float invDeltaTime)
+    {
+        (to * Quaternion.Inverse(from)).ToAngleAxis(out var angle, out var axis);
+        if (angle > 180)
+            angle -= 360;
+        return axis * (angle * Mathf.Deg2Rad * invDeltaTime);
     }
 }
 
