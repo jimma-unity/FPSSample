@@ -29,7 +29,7 @@ public class CharacterModulePreview : CharacterModuleShared
         CharacterBehaviours.CreateMovementStartSystems(m_world,m_MovementStartSystems);
         CharacterBehaviours.CreateMovementResolveSystems(m_world,m_MovementResolveSystems);
         CharacterBehaviours.CreateAbilityStartSystems(m_world,m_AbilityStartSystems);
-        CharacterBehaviours.CreateAbilityResolveSystems(m_world,m_AbilityResolveSystems);
+        CharacterBehaviours.CreateAbilityResolveSystems(m_world,m_AbilityResolveSystems, true);
 
         m_UpdateCharPresentationState = m_world.GetECSWorld().AddSystemManaged(new UpdateCharPresentationState(m_world));
         m_ApplyPresentationState = m_world.GetECSWorld().AddSystemManaged(new ApplyPresentationState(m_world));

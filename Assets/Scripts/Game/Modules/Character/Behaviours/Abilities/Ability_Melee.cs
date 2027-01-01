@@ -250,8 +250,12 @@ partial class Melee_Update : BaseComponentSystem
 [DisableAutoCreation]
 partial class Melee_HandleCollision : BaseComponentSystem
 {
-    public Melee_HandleCollision(GameWorld world) : base(world)
+    readonly bool m_applyDamage;
+
+    // Clients only predict the impact. The server decides the damage
+    public Melee_HandleCollision(GameWorld world, bool applyDamage) : base(world)
     {
+        m_applyDamage = applyDamage;
     }
 
     protected override void OnUpdate()
@@ -275,11 +279,14 @@ partial class Melee_HandleCollision : BaseComponentSystem
 
             if (queryResult.hitCollisionOwner != Entity.Null)
             {
-                var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
-                var settings = SystemAPI.GetComponent<Ability_Melee.Settings>(entity);
+                if (m_applyDamage)
+                {
+                    var charAbility = SystemAPI.GetComponent<CharBehaviour>(entity);
+                    var settings = SystemAPI.GetComponent<Ability_Melee.Settings>(entity);
 
-                var damageEventBuffer = SystemAPI.GetBuffer<DamageEvent>(queryResult.hitCollisionOwner);
-                DamageEvent.AddEvent(damageEventBuffer, charAbility.character, settings.damage, query.direction, settings.damageImpulse);
+                    var damageEventBuffer = SystemAPI.GetBuffer<DamageEvent>(queryResult.hitCollisionOwner);
+                    DamageEvent.AddEvent(damageEventBuffer, charAbility.character, settings.damage, query.direction, settings.damageImpulse);
+                }
 
                 SystemAPI.GetComponentRW<Ability_Melee.InterpolatedState>(entity).ValueRW.impactTick = m_world.worldTime.tick;
             }

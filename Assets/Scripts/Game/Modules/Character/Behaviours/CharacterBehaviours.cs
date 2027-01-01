@@ -58,10 +58,10 @@ public class CharacterBehaviours
         systems.Add(world.GetECSWorld().AddSystemManaged(new Dead_Update(world)));
     }
 
-    public static void CreateAbilityResolveSystems(GameWorld world, SystemCollection systems)
+    public static void CreateAbilityResolveSystems(GameWorld world, SystemCollection systems, bool applyDamage)
     {
-        systems.Add(world.GetECSWorld().AddSystemManaged(new AutoRifle_HandleCollisionQuery(world)));
-        systems.Add(world.GetECSWorld().AddSystemManaged(new Melee_HandleCollision(world)));
+        systems.Add(world.GetECSWorld().AddSystemManaged(new AutoRifle_HandleCollisionQuery(world, applyDamage)));
+        systems.Add(world.GetECSWorld().AddSystemManaged(new Melee_HandleCollision(world, applyDamage)));
     }
     
 }

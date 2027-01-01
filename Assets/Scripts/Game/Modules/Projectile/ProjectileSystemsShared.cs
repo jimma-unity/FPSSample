@@ -67,8 +67,13 @@ public partial class CreateProjectileMovementCollisionQueries : BaseComponentSys
 public partial class HandleProjectileMovementCollisionQuery : BaseComponentSystem
 {
     EntityQuery ProjectileGroup;
+    readonly bool m_applyDamage;
 
-    public HandleProjectileMovementCollisionQuery(GameWorld world) : base(world) { }
+    // Clients only predict the impact. The server decides the damage
+    public HandleProjectileMovementCollisionQuery(GameWorld world, bool applyDamage) : base(world)
+    {
+        m_applyDamage = applyDamage;
+    }
 
     protected override void OnCreate()
     {
@@ -110,7 +115,7 @@ public partial class HandleProjectileMovementCollisionQuery : BaseComponentSyste
                 var damageInstigator = EntityManager.Exists(projectileData.projectileOwner) ? projectileData.projectileOwner : Entity.Null;
 
                 var collisionHit = queryResult.hitCollisionOwner != Entity.Null;
-                if (collisionHit)
+                if (m_applyDamage && collisionHit)
                 {
                     if (damageInstigator != Entity.Null)
                     {
@@ -122,7 +127,7 @@ public partial class HandleProjectileMovementCollisionQuery : BaseComponentSyste
                     }
                 }
 
-                if (projectileData.settings.splashDamage.radius > 0)
+                if (m_applyDamage && projectileData.settings.splashDamage.radius > 0)
                 {
                     if (damageInstigator != Entity.Null)
                     {

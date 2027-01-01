@@ -16,7 +16,7 @@ public class ProjectileModuleClient
     public static ConfigVar drawDebug;
     
     
-    public ProjectileModuleClient(GameWorld world, BundledResourceManager resourceSystem)
+    public ProjectileModuleClient(GameWorld world, BundledResourceManager resourceSystem, bool applyDamage)
     {
         m_world = world;
         
@@ -35,7 +35,7 @@ public class ProjectileModuleClient
         m_removeMispredictedProjectiles = m_world.GetECSWorld().AddSystemManaged(new RemoveMispredictedProjectiles(m_world));
         m_despawnClientProjectiles = m_world.GetECSWorld().AddSystemManaged(new DespawnClientProjectiles(m_world, m_clientProjectileFactory));
         m_CreateProjectileMovementQueries = m_world.GetECSWorld().AddSystemManaged(new CreateProjectileMovementCollisionQueries(m_world));
-        m_HandleProjectileMovementQueries = m_world.GetECSWorld().AddSystemManaged(new HandleProjectileMovementCollisionQuery(m_world));
+        m_HandleProjectileMovementQueries = m_world.GetECSWorld().AddSystemManaged(new HandleProjectileMovementCollisionQuery(m_world, applyDamage));
         m_updateClientProjectilesPredicted = m_world.GetECSWorld().AddSystemManaged(new UpdateClientProjectilesPredicted(m_world));
         m_updateClientProjectilesNonPredicted = m_world.GetECSWorld().AddSystemManaged(new UpdateClientProjectilesNonPredicted(m_world));
     }

@@ -15,7 +15,7 @@ public class ProjectileModuleServer
 
         m_handleRequests = m_GameWorld.GetECSWorld().AddSystemManaged(new HandleServerProjectileRequests(m_GameWorld, resourceSystem));
         m_CreateMovementQueries =  m_GameWorld.GetECSWorld().AddSystemManaged(new CreateProjectileMovementCollisionQueries(m_GameWorld));
-        m_HandleMovementQueries = m_GameWorld.GetECSWorld().AddSystemManaged(new HandleProjectileMovementCollisionQuery(m_GameWorld));
+        m_HandleMovementQueries = m_GameWorld.GetECSWorld().AddSystemManaged(new HandleProjectileMovementCollisionQuery(m_GameWorld, true));
         m_DespawnProjectiles = m_GameWorld.GetECSWorld().AddSystemManaged(new DespawnProjectiles(m_GameWorld));
     }
 

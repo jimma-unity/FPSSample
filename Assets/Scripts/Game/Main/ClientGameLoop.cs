@@ -37,7 +37,7 @@ public class ClientGameWorld
         m_GameWorld = world;
         
         m_CharacterModule = new CharacterModuleClient(m_GameWorld, resourceSystem);
-        m_ProjectileModule = new ProjectileModuleClient(m_GameWorld, resourceSystem);
+        m_ProjectileModule = new ProjectileModuleClient(m_GameWorld, resourceSystem, false);
         m_HitCollisionModule = new HitCollisionModule(m_GameWorld,1, 1);
         m_PlayerModule = new PlayerModuleClient(m_GameWorld);
         m_SpectatorCamModule = new SpectatorCamModuleClient(m_GameWorld);

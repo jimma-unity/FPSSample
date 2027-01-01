@@ -385,8 +385,12 @@ partial class AutoRifle_Update : BaseComponentSystem
 [DisableAutoCreation]
 partial class AutoRifle_HandleCollisionQuery : BaseComponentSystem
 {
-	public AutoRifle_HandleCollisionQuery(GameWorld world) : base(world)
+	readonly bool m_applyDamage;
+
+	// Clients only predict the impact. The server decides the damage
+	public AutoRifle_HandleCollisionQuery(GameWorld world, bool applyDamage) : base(world)
 	{
+		m_applyDamage = applyDamage;
 	}
 
 	protected override void OnUpdate()
@@ -424,7 +428,7 @@ partial class AutoRifle_HandleCollisionQuery : BaseComponentSystem
 				endPos = queryResult.hitPoint;
 
 				// Apply damage
-				if (hitCollisionHit)
+				if (m_applyDamage && hitCollisionHit)
 				{
 					Profiler.BeginSample("-add damage");
 					var charAbility = EntityManager.GetComponentData<CharBehaviour>(abilityEntity);

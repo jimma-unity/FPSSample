@@ -196,7 +196,7 @@ public class PreviewGameLoop : Game.IGameLoop
         var dataComponentSerializers = new DataComponentSerializers();
 
         m_CharacterModule = new CharacterModulePreview(m_GameWorld, m_resourceSystem);
-        m_ProjectileModule = new ProjectileModuleClient(m_GameWorld, m_resourceSystem);
+        m_ProjectileModule = new ProjectileModuleClient(m_GameWorld, m_resourceSystem, true);
         m_HitCollisionModule = new HitCollisionModule(m_GameWorld,1, 2);
         m_PlayerModuleClient = new PlayerModuleClient(m_GameWorld);
         m_PlayerModuleServer = new PlayerModuleServer(m_GameWorld, m_resourceSystem);

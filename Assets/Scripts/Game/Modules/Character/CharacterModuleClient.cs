@@ -79,7 +79,7 @@ class CharacterModuleClient : CharacterModuleShared
         CharacterBehaviours.CreateMovementStartSystems(m_world,m_MovementStartSystems);
         CharacterBehaviours.CreateMovementResolveSystems(m_world,m_MovementResolveSystems);
         CharacterBehaviours.CreateAbilityStartSystems(m_world,m_AbilityStartSystems);
-        CharacterBehaviours.CreateAbilityResolveSystems(m_world,m_AbilityResolveSystems);
+        CharacterBehaviours.CreateAbilityResolveSystems(m_world,m_AbilityResolveSystems, false);
 
         // Interpolation        
         
