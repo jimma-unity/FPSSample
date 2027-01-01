@@ -115,6 +115,9 @@ public class BundledResourceBuilder
 
     public static void BuildBundles(string bundlePath, BuildTarget target, BuildAssetBundleOptions assetBundleOptions)
     {
+        // First, so that the registries don't list assets that have been deleted
+        PrepareRegistries();
+
         Debug.Log("Verifying asset registries ..");
         var ok = TestRegistries();
         if(!ok)
@@ -122,8 +125,6 @@ public class BundledResourceBuilder
             Debug.LogError("Asset registries appear broken.... Build failed.");
             return;
         }
-
-        PrepareRegistries();
 
         Debug.Log("Building asset registries ..");
 
