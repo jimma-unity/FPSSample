@@ -71,10 +71,15 @@ public class ReplicatedEntityCollection : IEntityReferenceSerializer
     List<IInterpolatedSerializer> netInterpolated = new List<IInterpolatedSerializer>(32);
     public void Register(EntityManager entityManager, int entityId, Entity entity)
     {
+        // Null for entities without a GameObject
+        var go = entityManager.HasComponent<ManagedRef<ReplicatedEntity>>(entity)
+            ? entityManager.GetComponentData<ManagedRef<ReplicatedEntity>>(entity).Value.Value.gameObject
+            : null;
+
         if (m_showInfo.IntValue > 0)
         {
-            if (entityManager.HasComponent<Transform>(entity))
-                GameDebug.Log("RepEntity REGISTER NetID:" + entityId + " Entity:" + entity + " GameObject:" + entityManager.GetComponentObject<Transform>(entity).name);
+            if (go != null)
+                GameDebug.Log("RepEntity REGISTER NetID:" + entityId + " Entity:" + entity + " GameObject:" + go.name);
             else
                 GameDebug.Log("RepEntity REGISTER NetID:" + entityId + " Entity:" + entity);
         }
@@ -96,11 +101,6 @@ public class ReplicatedEntityCollection : IEntityReferenceSerializer
         netSerializables.Clear();
         netPredicted.Clear();
         netInterpolated.Clear();
-
-        var go = entityManager.HasComponent<Transform>(entity)
-            ? entityManager.GetComponentObject<Transform>(entity).gameObject
-            : null;
-        
 
         FindSerializers(entityManager, entity);
         
@@ -211,8 +211,9 @@ public class ReplicatedEntityCollection : IEntityReferenceSerializer
 
         if (m_showInfo.IntValue > 0)
         {
-            if (entityManager.HasComponent<Transform>(entity))
-                GameDebug.Log("RepEntity UNREGISTER NetID:" + entityId + " Entity:" + entity + " GameObject:" + entityManager.GetComponentObject<Transform>(entity).name);
+            var go = m_replicatedData[entityId].gameObject;
+            if (go != null)
+                GameDebug.Log("RepEntity UNREGISTER NetID:" + entityId + " Entity:" + entity + " GameObject:" + go.name);
             else
                 GameDebug.Log("RepEntity UNREGISTER NetID:" + entityId + " Entity:" + entity);
         }

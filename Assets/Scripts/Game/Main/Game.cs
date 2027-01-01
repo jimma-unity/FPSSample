@@ -90,8 +90,6 @@ public class Game : MonoBehaviour
 {
     public delegate void UpdateDelegate(); 
 
-    public WeakAssetReference movableBoxPrototype;
-
     // Color scheme configurable? (cvars?)
     public enum GameColor
     {

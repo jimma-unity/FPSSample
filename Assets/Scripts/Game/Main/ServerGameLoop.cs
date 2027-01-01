@@ -53,7 +53,6 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
 
         m_platformSystem = m_GameWorld.GetECSWorld().AddSystemManaged(new MoverUpdate(m_GameWorld));
 
-        m_MoveableSystem = new MovableSystemServer(m_GameWorld, resourceSystem);
         m_CameraSystem = new ServerCameraSystem(m_GameWorld);
     }
 
@@ -79,7 +78,6 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
         m_ItemModule.Shutdown();
 
         m_CameraSystem.Shutdown();
-        m_MoveableSystem.Shutdown();
 
         m_GameWorld = null;
     }
@@ -209,7 +207,6 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
 
         // Start movement of scene objects. Scene objects that player movement
         // depends on should finish movement in this phase
-        m_MoveableSystem.Update();
         m_platformSystem.Update();
         m_ProjectileModule.MovementStart();
         m_StartGrenadeMovement.Update();
@@ -311,7 +308,6 @@ public class ServerGameWorld : ISnapshotGenerator, IClientCommandProcessor
 
     readonly MoverUpdate m_platformSystem;
     readonly UpdateDestructableProps m_DestructablePropSystem;
-    readonly MovableSystemServer m_MoveableSystem;
 
 }
 

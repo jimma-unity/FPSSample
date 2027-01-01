@@ -416,11 +416,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 423095ae9b7ac324f8d7f6dff7af0b5f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  movableBoxPrototype:
-    val0: 0
-    val1: 0
-    val2: 0
-    val3: 0
   gameColors:
   - {r: 0.11372549, g: 0.5372549, b: 0.8, a: 1}
   - {r: 1, g: 0.24313726, b: 0.24313726, a: 1}
