@@ -45,7 +45,9 @@ public static class ManagedRefTypes
         { typeof(Mover), new Binding<Mover>() },
         { typeof(PlayerCamera), new Binding<PlayerCamera>() },
         { typeof(ReplicatedEntity), new Binding<ReplicatedEntity>() },
+        { typeof(RobotWeaponA), new Binding<RobotWeaponA>() },
         { typeof(Spin), new Binding<Spin>() },
+        { typeof(TerraformerWeaponA), new Binding<TerraformerWeaponA>() },
         { typeof(TranslateScale), new Binding<TranslateScale>() },
         { typeof(Twist), new Binding<Twist>() },
     };

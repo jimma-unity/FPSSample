@@ -5,9 +5,18 @@ using Unity.Collections;
 using Unity.Entities;
 using UnityEngine.VFX;
 
+public struct TerraformerWeaponData : IComponentData
+{
+    public TickEventHandler primaryFireEvent;
+    public TickEventHandler secondaryFireEvent;
+    public TickEventHandler meleeImpactEvent;
+    public Vector3 lastGrenadeFuelWorldPos;
+}
+
+// Effects, sounds and transforms. Systems get it through ManagedRef, the state is in TerraformerWeaponData
 [DisallowMultipleComponent]
 [ClientOnlyComponent]
-public class TerraformerWeaponA : MonoBehaviour
+public class TerraformerWeaponA : MonoBehaviour, IEntitySetup
 {
     public Transform muzzle;
     
@@ -32,21 +41,27 @@ public class TerraformerWeaponA : MonoBehaviour
     public SoundDef meleeImpactSound;
     public VisualEffect meleeImpactEffect;
     
-    [NonSerialized] public TickEventHandler primaryFireEvent = new TickEventHandler(0.5f);
-    [NonSerialized] public TickEventHandler secondaryFireEvent = new TickEventHandler(0.5f);
-    [NonSerialized] public TickEventHandler meleeImpactEvent = new TickEventHandler(0.5f);
-    [NonSerialized] public SoundSystem.SoundHandle primaryFireSoundHandle;
+    [NonSerialized] public SoundSystem.SoundHandle primaryFireSoundHandle;    // Managed, so it can't be in TerraformerWeaponData
 
     public float[] ventRotationSpeed;
     public int nextVentIndex;
 
-    public Vector3 m_lastGrenadeFuelWorldPos;
     public CharacterPredictedData.Action m_prevAction;
 
     void Awake()
     {
         if (vents != null)
             ventRotationSpeed = new float[vents.Length];
+    }
+
+    public void SetupEntity(EntityManager entityManager, Entity entity)
+    {
+        entityManager.AddComponentData(entity, new TerraformerWeaponData
+        {
+            primaryFireEvent = new TickEventHandler(0.5f),
+            secondaryFireEvent = new TickEventHandler(0.5f),
+            meleeImpactEvent = new TickEventHandler(0.5f),
+        });
     }
 }
 
@@ -61,29 +76,28 @@ public partial class UpdateTerraformerWeaponA : BaseComponentSystem
     protected override void OnUpdate()
     {
         // Effect Request() calls only queue work for later systems, so no structural changes in the loop
-        foreach (var (charPresentationRO, weaponC) in
-                 SystemAPI.Query<RefRO<CharacterPresentationData>, SystemAPI.ManagedAPI.UnityEngineComponent<TerraformerWeaponA>>()
+        foreach (var (charPresentationRO, weaponRef, weaponDataRW) in
+                 SystemAPI.Query<RefRO<CharacterPresentationData>, RefRO<ManagedRef<TerraformerWeaponA>>, RefRW<TerraformerWeaponData>>()
                      .WithNone<DespawningEntity>())
         {
             var charPresentation = charPresentationRO.ValueRO;
-            var weapon = weaponC.Value;
 
             if (!charPresentation.isVisible)
                 continue;
 
             var charRepAll = SystemAPI.GetComponent<CharacterReplicatedData>(charPresentation.character);
-            Update(m_world.worldTime, weapon, ref charRepAll);
+            Update(m_world.worldTime, weaponRef.ValueRO.Value.Value, ref weaponDataRW.ValueRW, ref charRepAll);
         }
     }
 
 
-    void Update(GameTime time, TerraformerWeaponA weapon, ref CharacterReplicatedData charRepAll)
+    void Update(GameTime time, TerraformerWeaponA weapon, ref TerraformerWeaponData weaponData, ref CharacterReplicatedData charRepAll)
     {
         // Update using AutoRifle ability state
         var autoRifleAbility = charRepAll.FindAbilityWithComponent(EntityManager,typeof(Ability_AutoRifle.InterpolatedState));
         GameDebug.Assert(autoRifleAbility != Entity.Null,"AbilityController does not own a Ability_AutoRifle ability");
         var autoRifleInterpolatedState = EntityManager.GetComponentData<Ability_AutoRifle.InterpolatedState>(autoRifleAbility);
-        if (weapon.primaryFireEvent.Update(time, autoRifleInterpolatedState.fireTick))
+        if (weaponData.primaryFireEvent.Update(time, autoRifleInterpolatedState.fireTick))
         {
             if(weapon.primaryFireSound != null)
             {
@@ -121,7 +135,7 @@ public partial class UpdateTerraformerWeaponA : BaseComponentSystem
         var rocketAbility = charRepAll.FindAbilityWithComponent(EntityManager,typeof(Ability_ProjectileLauncher.InterpolatedState));
         GameDebug.Assert(rocketAbility != Entity.Null,"AbilityController does not own a Ability_ProjectileLauncher ability");
         var rocketLaunchInterpolatedState = EntityManager.GetComponentData<Ability_ProjectileLauncher.InterpolatedState>(rocketAbility);
-        if (weapon.secondaryFireEvent.Update(time, rocketLaunchInterpolatedState.fireTick))
+        if (weaponData.secondaryFireEvent.Update(time, rocketLaunchInterpolatedState.fireTick))
         {
             if(weapon.secondaryFireSound != null)
                 Game.SoundSystem.Play(weapon.secondaryFireSound, weapon.muzzle);
@@ -134,7 +148,7 @@ public partial class UpdateTerraformerWeaponA : BaseComponentSystem
         var meleeAbility = charRepAll.FindAbilityWithComponent(EntityManager,typeof(Ability_Melee.InterpolatedState));
         GameDebug.Assert(meleeAbility != Entity.Null,"AbilityController does not own a Ability_Melee ability");
         var meleeInterpolatedState = EntityManager.GetComponentData<Ability_Melee.InterpolatedState>(meleeAbility);
-        if (weapon.meleeImpactEvent.Update(time, meleeInterpolatedState.impactTick))
+        if (weaponData.meleeImpactEvent.Update(time, meleeInterpolatedState.impactTick))
         {
             if(weapon.meleeImpactSound != null)
                 Game.SoundSystem.Play(weapon.meleeImpactSound, weapon.transform.position);
@@ -193,8 +207,8 @@ public partial class UpdateTerraformerWeaponA : BaseComponentSystem
         if(weapon.grenadeFuelBase != null)
         {
             Vector3 basePos = weapon.grenadeFuelBase.position;
-            Vector3 moveVec = basePos - weapon.m_lastGrenadeFuelWorldPos;
-            weapon.m_lastGrenadeFuelWorldPos = basePos;
+            Vector3 moveVec = basePos - weaponData.lastGrenadeFuelWorldPos;
+            weaponData.lastGrenadeFuelWorldPos = basePos;
 
             Vector3 rotateAxis = Vector3.Cross(moveVec, Vector3.up).normalized;
             float moveVel = moveVec.magnitude / m_world.frameDuration;
@@ -221,14 +235,14 @@ public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeC
     protected override void OnCreate()
     {
         base.OnCreate();
-        WeaponGroup = GetEntityQuery(typeof(TerraformerWeaponA), ComponentType.ReadOnly<CharacterPresentationData>());
+        WeaponGroup = GetEntityQuery(ComponentType.ReadOnly<ManagedRef<TerraformerWeaponA>>(), ComponentType.ReadOnly<CharacterPresentationData>());
     }
 
     protected override void Initialize(ref EntityQuery group)
     {
         var clientProjectileEntityArray = group.ToEntityArray(Allocator.Temp);
         var clientProjectileArray = group.ToComponentDataArray<ClientProjectileData>(Allocator.Temp);
-        var weaponArray = WeaponGroup.ToComponentArray<TerraformerWeaponA>();
+        var weaponArray = WeaponGroup.ToComponentDataArray<ManagedRef<TerraformerWeaponA>>(Allocator.Temp);
         var charPresentationArray =  WeaponGroup.ToComponentDataArray<CharacterPresentationData>(Allocator.Temp);
         
         for (var i = 0; i < clientProjectileArray.Length; i++)
@@ -247,7 +261,7 @@ public partial class TerraformerWeaponClientProjectileSpawnHandler : InitializeC
              
              if (charPresentation.character == projectileOwner)
              {
-                 var weapon = weaponArray[j];
+                 var weapon = weaponArray[j].Value.Value;
                  var pos =  weapon.muzzle.position;
                  //GameDebug.Log("proj count;" + clientProjectileArray.Length + "muzzlepos:" + pos);
                  clientProjectile.SetMuzzlePosition(projectileData, pos);

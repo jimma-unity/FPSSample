@@ -20,7 +20,9 @@
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Mover>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<PlayerCamera>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<ReplicatedEntity>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<RobotWeaponA>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Spin>))]
+[assembly: RegisterGenericComponentType(typeof(ManagedRef<TerraformerWeaponA>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<TranslateScale>))]
 [assembly: RegisterGenericComponentType(typeof(ManagedRef<Twist>))]
 

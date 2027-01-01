@@ -4,7 +4,9 @@ using Unity.Collections;
 using Unity.Entities;
 using UnityEngine.VFX;
 
-public struct GunBarrelState
+// One element for each barrel in GunBarrelSetup.barrels
+[InternalBufferCapacity(0)]
+public struct GunBarrelState : IBufferElementData
 {
     public Vector3 startPosition;
     public float animTime;
@@ -18,19 +20,21 @@ public class GunBarrelSetup
     public SoundDef fireSound;
     public AnimationCurve fireAnimCurve;
 
-    [NonSerialized] public SoundSystem.SoundHandle fireSoundHandle;
-    [NonSerialized] public GunBarrelState[] states;
-    [NonSerialized] public int index;
+    [NonSerialized] public SoundSystem.SoundHandle fireSoundHandle;    // Managed, so it can't be in RobotWeaponData
 }
 
-
-[ClientOnlyComponent]
-public class RobotWeaponA : MonoBehaviour    
+public struct RobotWeaponData : IComponentData
 {
-    [NonSerialized] public TickEventHandler primFireEvent = new TickEventHandler(0.5f);
-    [NonSerialized] public TickEventHandler secFireEvent = new TickEventHandler(0.5f);
-    [NonSerialized] public TickEventHandler meleeImpactEvent = new TickEventHandler(0.5f);
-    
+    public TickEventHandler primFireEvent;
+    public TickEventHandler secFireEvent;
+    public TickEventHandler meleeImpactEvent;
+    public int barrelIndex;
+}
+
+// Effects, sounds and barrels. Systems get it through ManagedRef, the state is in RobotWeaponData and GunBarrelState
+[ClientOnlyComponent]
+public class RobotWeaponA : MonoBehaviour, IEntitySetup
+{
     public GunBarrelSetup barrelSetup;
     
     public SoundDef secondaryFireSound;
@@ -38,6 +42,17 @@ public class RobotWeaponA : MonoBehaviour
     
     public SoundDef meleeImpactSound;
     public VisualEffect meleeImpactEffect;
+
+    public void SetupEntity(EntityManager entityManager, Entity entity)
+    {
+        entityManager.AddComponentData(entity, new RobotWeaponData
+        {
+            primFireEvent = new TickEventHandler(0.5f),
+            secFireEvent = new TickEventHandler(0.5f),
+            meleeImpactEvent = new TickEventHandler(0.5f),
+        });
+        entityManager.AddBuffer<GunBarrelState>(entity);    // Filled by the first update
+    }
 }
 
 
@@ -51,35 +66,30 @@ public partial class System_RobotWeaponA : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var (weaponC, charPresentationRO) in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<RobotWeaponA>, RefRO<CharacterPresentationData>>()
+        foreach (var (weaponRef, weaponDataRW, barrelStates, charPresentationRO) in
+                 SystemAPI.Query<RefRO<ManagedRef<RobotWeaponA>>, RefRW<RobotWeaponData>, DynamicBuffer<GunBarrelState>, RefRO<CharacterPresentationData>>()
                      .WithNone<DespawningEntity>())
         {
-            var weapon = weaponC.Value;
             var charPresentation = charPresentationRO.ValueRO;
 
             if (!charPresentation.isVisible)
                 continue;
 
             var charRepAll = SystemAPI.GetComponent<CharacterReplicatedData>(charPresentation.character);
-            Update(m_world.worldTime, weapon, ref charRepAll, m_world.frameDuration);
+            Update(m_world.worldTime, weaponRef.ValueRO.Value.Value, ref weaponDataRW.ValueRW, barrelStates, ref charRepAll, m_world.frameDuration);
         }
     }
 
 
-    public void Update(GameTime time, RobotWeaponA weapon,ref CharacterReplicatedData charRepAll, float deltaTime)
+    void Update(GameTime time, RobotWeaponA weapon, ref RobotWeaponData weaponData, DynamicBuffer<GunBarrelState> barrelStates, ref CharacterReplicatedData charRepAll, float deltaTime)
     {
         GameDebug.Assert(weapon.barrelSetup != null && weapon.barrelSetup.barrels.Length > 0, "Robotweapon has no barrels defined");
 
         // Initialize barrels
-        if (weapon.barrelSetup.states == null)
+        if (barrelStates.Length == 0)
         {
-            weapon.barrelSetup.states = new GunBarrelState[weapon.barrelSetup.barrels.Length];
-            for (var i = 0; i < weapon.barrelSetup.states.Length; i++)
-            {
-                weapon.barrelSetup.states[i].startPosition = weapon.barrelSetup.barrels[i].transform.localPosition;
-                weapon.barrelSetup.states[i].animTime = 1;
-            }
+            foreach (var barrel in weapon.barrelSetup.barrels)
+                barrelStates.Add(new GunBarrelState { startPosition = barrel.localPosition, animTime = 1 });
         }
 
         // Update using chaingun ability state
@@ -87,12 +97,12 @@ public partial class System_RobotWeaponA : BaseComponentSystem
         GameDebug.Assert(chaingunAbility != Entity.Null,"AbilityController does not own a Ability_Chaingun ability");
         var chaingunInterpolatedState = EntityManager.GetComponentData<Ability_Chaingun.InterpolatedState>(chaingunAbility);
         
-        if (weapon.primFireEvent.Update(time, chaingunInterpolatedState.fireTick))
+        if (weaponData.primFireEvent.Update(time, chaingunInterpolatedState.fireTick))
         {
-            weapon.barrelSetup.index = (weapon.barrelSetup.index + 1) % weapon.barrelSetup.barrels.Length;
+            weaponData.barrelIndex = (weaponData.barrelIndex + 1) % barrelStates.Length;
 
-            var index = weapon.barrelSetup.index;
-            weapon.barrelSetup.states[index].animTime = 0;
+            var index = weaponData.barrelIndex;
+            barrelStates.ElementAt(index).animTime = 0;
             weapon.barrelSetup.muzzleFlash[index].Play();
             if (weapon.barrelSetup.fireSoundHandle.IsValid() && weapon.barrelSetup.fireSoundHandle.emitter.playing)
                 Game.SoundSystem.Stop(weapon.barrelSetup.fireSoundHandle, 0.1f);
@@ -104,7 +114,7 @@ public partial class System_RobotWeaponA : BaseComponentSystem
         var grenadeAbility = charRepAll.FindAbilityWithComponent(EntityManager,typeof(Ability_GrenadeLauncher.InterpolatedState));
         GameDebug.Assert(grenadeAbility != Entity.Null,"AbilityController does not own a Ability_GrenadeLauncher ability");
         var grenadeInterpolatedState = EntityManager.GetComponentData<Ability_GrenadeLauncher.InterpolatedState>(grenadeAbility);
-        if (weapon.secFireEvent.Update(time, grenadeInterpolatedState.fireTick))
+        if (weaponData.secFireEvent.Update(time, grenadeInterpolatedState.fireTick))
         {
             if (weapon.secondaryFireSound != null)
                 Game.SoundSystem.Play(weapon.secondaryFireSound, weapon.transform.position);
@@ -118,7 +128,7 @@ public partial class System_RobotWeaponA : BaseComponentSystem
         var meleeAbility = charRepAll.FindAbilityWithComponent(EntityManager,typeof(Ability_Melee.InterpolatedState));
         GameDebug.Assert(meleeAbility != Entity.Null,"AbilityController does not own a Ability_Melee ability");
         var meleeInterpolatedState = EntityManager.GetComponentData<Ability_Melee.InterpolatedState>(meleeAbility);
-        if (weapon.meleeImpactEvent.Update(time, meleeInterpolatedState.impactTick))
+        if (weaponData.meleeImpactEvent.Update(time, meleeInterpolatedState.impactTick))
         {
             if(weapon.meleeImpactSound != null)
                 Game.SoundSystem.Play(weapon.meleeImpactSound, weapon.transform.position);// TODO this should be hand position
@@ -128,20 +138,20 @@ public partial class System_RobotWeaponA : BaseComponentSystem
         }
         
         // Update barrel state
-        for (var i = 0; i < weapon.barrelSetup.states.Length; i++)
+        for (var i = 0; i < barrelStates.Length; i++)
         {
-            weapon.barrelSetup.states[i].animTime += deltaTime;
+            barrelStates.ElementAt(i).animTime += deltaTime;
         }
 
         // Apply barrel state
-        for (var i = 0; i < weapon.barrelSetup.states.Length; i++)
+        for (var i = 0; i < barrelStates.Length; i++)
         {
-            var localPos = weapon.barrelSetup.states[i].startPosition;
+            var localPos = barrelStates[i].startPosition;
 
             var animDuration = weapon.barrelSetup.fireAnimCurve[weapon.barrelSetup.fireAnimCurve.length - 1].time;
-            if (weapon.barrelSetup.states[i].animTime < animDuration)
+            if (barrelStates[i].animTime < animDuration)
             {
-                var offset = weapon.barrelSetup.fireAnimCurve.Evaluate(weapon.barrelSetup.states[i].animTime);
+                var offset = weapon.barrelSetup.fireAnimCurve.Evaluate(barrelStates[i].animTime);
                 localPos.z += offset;
             }
 
@@ -164,14 +174,15 @@ public partial class RobotWeaponClientProjectileSpawnHandler : InitializeCompone
     protected override void OnCreate()
     {
         base.OnCreate();
-        WeaponGroup = GetEntityQuery(typeof(RobotWeaponA), ComponentType.ReadOnly<CharacterPresentationData>());
+        WeaponGroup = GetEntityQuery(ComponentType.ReadOnly<ManagedRef<RobotWeaponA>>(), ComponentType.ReadOnly<RobotWeaponData>(), ComponentType.ReadOnly<CharacterPresentationData>());
     }
 
     protected override void Initialize(ref EntityQuery group)
     {
         var clientProjectileEntityArray = group.ToEntityArray(Allocator.Temp);
         var clientProjectileArray = group.ToComponentDataArray<ClientProjectileData>(Allocator.Temp);
-        var weaponArray = WeaponGroup.ToComponentArray<RobotWeaponA>();
+        var weaponArray = WeaponGroup.ToComponentDataArray<ManagedRef<RobotWeaponA>>(Allocator.Temp);
+        var weaponDataArray = WeaponGroup.ToComponentDataArray<RobotWeaponData>(Allocator.Temp);
         var charPresentationArray =  WeaponGroup.ToComponentDataArray<CharacterPresentationData>(Allocator.Temp);
 
         for (var i = 0; i < clientProjectileArray.Length; i++)
@@ -190,8 +201,8 @@ public partial class RobotWeaponClientProjectileSpawnHandler : InitializeCompone
                 
                 if (charPresentation.character == projectileOwner)
                 {
-                    var weapon = weaponArray[j];
-                    var index = weapon.barrelSetup.index;
+                    var weapon = weaponArray[j].Value.Value;
+                    var index = weaponDataArray[j].barrelIndex;
                     var pos = weapon.barrelSetup.barrels[index].position;
 //                    GameDebug.Log("MATCH weapon:" + weapon.name + "proj count;" + clientProjectileArray.Length + " Index:" + index + "muzzlepos:" + pos + " tick:" + m_world.worldTime.tick);
                     clientProjectile.SetMuzzlePosition(projectileData, pos);
