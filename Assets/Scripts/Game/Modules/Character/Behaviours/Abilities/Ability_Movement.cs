@@ -189,15 +189,15 @@ partial class Movement_Update : BaseComponentSystem
                 predictedState.locoStartTick = time.tick;
             }
 
-            var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charAbility.character);
+            var moveQuery = EntityManager.GetComponentData<CharacterMoveQuery>(charAbility.character);
 
             // Simple adjust of height while on platform
             if (predictedState.locoState == CharacterPredictedData.LocoState.Stand &&
                 ground.onPlatform)
             {
-                if (ground.altitude < moveQuery.settings.skinWidth - 0.01f)
+                if (ground.altitude < moveQuery.skinWidth - 0.01f)
                 {
-                    var posY = ground.platformHeight + moveQuery.settings.skinWidth;
+                    var posY = ground.platformHeight + moveQuery.skinWidth;
                     predictedState.position.y = posY;
                 }
             }
@@ -210,6 +210,7 @@ partial class Movement_Update : BaseComponentSystem
             moveQuery.collisionLayer = teamId == 0 ? m_charCollisionALayer : m_charCollisionBLayer;
             moveQuery.moveQueryStart = predictedState.position;
             moveQuery.moveQueryEnd = moveQuery.moveQueryStart + (float3)deltaPos;
+            EntityManager.SetComponentData(charAbility.character, moveQuery);
 
             EntityManager.SetComponentData(charAbility.character, predictedState);
         }
@@ -327,7 +328,7 @@ partial class Movement_HandleCollision : BaseComponentSystem
 
             var time = m_world.worldTime;
             var predictedState = EntityManager.GetComponentData<CharacterPredictedData>(charAbility.character);
-            var query = EntityManager.GetComponentObject<CharacterMoveQuery>(charAbility.character);
+            var query = EntityManager.GetComponentData<CharacterMoveQuery>(charAbility.character);
             var command = EntityManager.GetComponentData<UserCommandComponentData>(charAbility.character).command;
 
             // Check for ground change (hitting ground or leaving ground)

@@ -10,6 +10,7 @@ public class Character : MonoBehaviour, IEntitySetup
         entityManager.AddComponentData(entity, new CharacterData { teamId = -1, eyeHeight = 1.8f });
         entityManager.AddComponentData(entity, new CharacterGroundData());
         entityManager.AddComponentData(entity, new CharacterTeleportData());
+        entityManager.AddComponentData(entity, new CharacterMoveQuery());
         entityManager.AddBuffer<CharacterPresentationElement>(entity);
         entityManager.AddComponentData(entity, new CharacterPredictedData());
         entityManager.AddComponentData(entity, new CharacterReplicatedData());

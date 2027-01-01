@@ -4,7 +4,9 @@ using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Profiling;
 
-public class CharacterMoveQuery : MonoBehaviour
+// Moves the character's collider through the level. Movement_Update sets where it should go, HandleMovementQueries moves
+// it and stores where it ended up. The collider is a separate object, created together with the presentations
+public struct CharacterMoveQuery : IComponentData
 {
     [Serializable]
     public struct Settings
@@ -18,22 +20,23 @@ public class CharacterMoveQuery : MonoBehaviour
         public float height;
     }
 
-    [NonSerialized] public int collisionLayer;
-    [NonSerialized] public float3 moveQueryStart;
-    [NonSerialized] public float3 moveQueryEnd;
-    [NonSerialized] public float3 moveQueryResult;
-    [NonSerialized] public bool isGrounded;
+    public int collisionLayer;
+    public float3 moveQueryStart;
+    public float3 moveQueryEnd;
+    public float3 moveQueryResult;
+    public bool isGrounded;
 
-    [NonSerialized] public CharacterController charController;
-    [NonSerialized] public Settings settings;
+    public float skinWidth;
+    public UnityObjectRef<CharacterController> charController;
     
-    public void Initialize(Settings settings, Entity hitCollOwner)
+    public void Initialize(in Settings settings, string name, float3 position, Entity hitCollOwner)
     {
         //GameDebug.Log("CharacterMoveQuery.Initialize");
-        this.settings = settings;
+        skinWidth = settings.skinWidth;
         var go = new GameObject("MoveColl_" + name,typeof(CharacterController), typeof(HitCollision));
-        charController = go.GetComponent<CharacterController>();
-        charController.transform.position = transform.position;
+        var charController = go.GetComponent<CharacterController>();
+        this.charController = charController;
+        charController.transform.position = position;
         charController.slopeLimit = settings.slopeLimit;
         charController.stepOffset = settings.stepOffset;
         charController.skinWidth = settings.skinWidth;
@@ -49,7 +52,7 @@ public class CharacterMoveQuery : MonoBehaviour
     public void Shutdown()
     {
         //GameDebug.Log("CharacterMoveQuery.Shutdown");
-        GameObject.Destroy(charController.gameObject);
+        GameObject.Destroy(charController.Value.gameObject);
     }
 }
 
@@ -61,12 +64,11 @@ partial class HandleMovementQueries : BaseComponentSystem
 
     protected override void OnUpdate()
     {
-        foreach (var queryC in
-                 SystemAPI.Query<SystemAPI.ManagedAPI.UnityEngineComponent<CharacterMoveQuery>>())
+        foreach (var queryRW in SystemAPI.Query<RefRW<CharacterMoveQuery>>())
         {
-            var query = queryC.Value;
+            ref var query = ref queryRW.ValueRW;
 
-            var charController = query.charController;
+            var charController = query.charController.Value;
 
             if (charController.gameObject.layer != query.collisionLayer)
                 charController.gameObject.layer = query.collisionLayer;

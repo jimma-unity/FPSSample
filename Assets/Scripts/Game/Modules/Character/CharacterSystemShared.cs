@@ -60,8 +60,10 @@ public partial class HandleCharacterSpawn : InitializeComponentGroupSystem<Chara
             EntityManager.SetComponentData(charEntity,healthState);
             
             // Setup CharacterMoveQuery
-            var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charEntity);
-            moveQuery.Initialize(heroTypeAsset.characterMovementSettings, charEntity);
+            var moveQuery = EntityManager.GetComponentData<CharacterMoveQuery>(charEntity);
+            var spawnPosition = EntityManager.GetComponentData<CharacterTeleportData>(charEntity).position;
+            moveQuery.Initialize(heroTypeAsset.characterMovementSettings, heroTypeAsset.name, spawnPosition, charEntity);
+            EntityManager.SetComponentData(charEntity, moveQuery);
 
             // Setup HitCollisionHistory
             if (EntityManager.HasComponent<HitCollisionData>(charPresentationEntity))
@@ -143,8 +145,7 @@ public partial class HandleCharacterDespawn : BaseComponentSystem
                      .WithAll<DespawningEntity>()
                      .WithEntityAccess())
         {
-            var moveQuery = EntityManager.GetComponentObject<CharacterMoveQuery>(charEntity);
-            moveQuery.Shutdown();
+            EntityManager.GetComponentData<CharacterMoveQuery>(charEntity).Shutdown();
 
             // Remove presentations
             foreach (var element in presentations)
