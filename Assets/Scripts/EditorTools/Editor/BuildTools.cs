@@ -295,8 +295,9 @@ public class BuildTools
     }
 
     // Temporary: remove this and HasPlayerLayout when Unity fixes the bug below, see Documentation/FollowUps.md.
-    // After a level bundle was loaded in the Editor, Unity 7000.0.0b2 writes the editor-only fields of scripts into new
-    // bundles until the scripts are reloaded. Players then read the wrong SubScene id, so the level has no ground.
+    // If a bundle is loaded in the Editor before the first build after a code reload, Unity (seen in 6000.7 and 7000.0.0b2)
+    // writes the editor-only fields of its scripts into new bundles until the next code reload. Players then read the wrong
+    // SubScene id, so the level has no ground.
     static bool CheckSubScenes(string bundlePath, string[] scenes)
     {
         var ok = true;

@@ -109,14 +109,14 @@ This is a hard requirement for Unity 7: managed component access gives warnings 
 - **To check before switching:** Unity mainly adds it to baked companion objects and keeps track of those types internally. Test that adding it ourselves to the entity of an ordinary GameObject has no side effects.
 - **Outcomes, best first:** turn the script's data into plain components, so no reference is needed (as with `GameMode` and `PlayerState`); otherwise replace `ManagedRef<T>` with `CompanionComponent<T>`. Either way `ManagedRef.cs`, its binding table and its lines in `ComponentRegistration.cs` can go.
 
-## Faulty bundles after loading a level bundle in the Editor (Unity 7000.0.0b2)
+## Faulty bundles when a bundle is loaded before the first build (Unity bug, 6000.7 and 7000.0.0b2)
 
-Found 2027-01-01. Once a level bundle has been loaded in the Editor (`preview level_00`), every bundle built afterwards also contains the saved `#if UNITY_EDITOR` fields of the scripts that were in it, until the scripts are reloaded. In `level_00` that is `SubScene` (Entities) and `ProbeVolumeBakingSet` (render pipeline). Players then read the wrong SubScene id: "entity header file couldn't be resolved", and characters fall through the ground.
+Found 2027-01-01. If a bundle is loaded in the Editor after a code reload and before anything is built, every bundle built afterwards also contains the saved `#if UNITY_EDITOR` fields of the scripts that were in it, until the next code reload. This project runs into it because entering Play mode reloads the code, and `preview level_00` then loads the level from its bundle. In `level_00` the scripts are `SubScene` (Entities) and `ProbeVolumeBakingSet` (render pipeline). Players then read the wrong SubScene id: "entity header file couldn't be resolved", and characters fall through the ground.
 
-- **Steps to repeat:** reload the scripts, build `level_00`: good. Preview `level_00` from its bundle, leave Play mode, build again: faulty. Loading only the menu does no harm.
+- **It is a Unity bug:** it also happens in an almost empty project, without Play mode. Reload, load, build: faulty. Reload, build, load, build: good. 6000.3.30f1 is good, 6000.7.0f1 is faulty for a script in a package, 7000.0.0b2 is faulty for all scripts tested. 6.4 to 6.6 were not tested.
 - **Protection:** `BuildTools.CheckSubScenes` fails the bundle build when a SubScene id is not where the player reads it. A normal build keeps faulty files, even after a reload, so Force rebuild is needed.
 - **Not covered:** other scripts with such fields, and the asset bundles.
-- **To do:** report it to Unity (UUM-131294 is similar, marked fixed in 6.5), and test again with each new beta. The check can go when Unity fixes it; if `SubScene` gets other fields, the check must change too.
+- **To do:** report it to Unity with the test project (`EditorOnlyFieldsInBundles.zip`, draft report inside) and note the issue number here. UUM-131294 is similar and was fixed in 6.5, so that fix may be the cause. Run the test project again with each new beta. The check can go when Unity fixes it; if `SubScene` gets other fields, the check must change too.
 
 ## FindObjectOfType deprecation (to do for Unity 7)
 
