@@ -113,7 +113,8 @@ public class BundledResourceBuilder
         return ok;
     }
 
-    public static void BuildBundles(string bundlePath, BuildTarget target, BuildAssetBundleOptions assetBundleOptions)
+    // Returns false if not everything was built
+    public static bool BuildBundles(string bundlePath, BuildTarget target, BuildAssetBundleOptions assetBundleOptions)
     {
         // First, so that the registries don't list assets that have been deleted
         PrepareRegistries();
@@ -123,7 +124,7 @@ public class BundledResourceBuilder
         if(!ok)
         {
             Debug.LogError("Asset registries appear broken.... Build failed.");
-            return;
+            return false;
         }
 
         Debug.Log("Building asset registries ..");
@@ -200,10 +201,14 @@ public class BundledResourceBuilder
 
             // TODO (mogensh) Settle on what buildpipline to use. LegacyBuildPipeline uses SBP internally and is faster.   
 //            LegacyBuildPipeline.BuildAssetBundles(bundlePath, builds.ToArray(), assetBundleOptions, target);
-            BuildPipeline.BuildAssetBundles(bundlePath, builds.ToArray(), assetBundleOptions, target);
+            var manifest = BuildPipeline.BuildAssetBundles(bundlePath, builds.ToArray(), assetBundleOptions, target);
+            if (manifest == null)
+            {
+                Debug.LogError("Building the bundles for " + registryBundleName + " failed");
+                ok = false;
+            }
         }
-        
-        // Set write time so tools can show time since build
-        Directory.SetLastWriteTime(bundlePath, DateTime.Now);
+
+        return ok;
     }
 }

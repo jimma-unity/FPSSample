@@ -209,7 +209,8 @@ public class BuildTools
         return shared;
     }
 
-    public static void BuildBundles(string bundlePath, BuildTarget target, bool buildBundledAssets, bool buildBundledLevels, bool force = false, List<LevelInfo> buildOnlyLevels = null)
+    // Returns false if not everything was built
+    public static bool BuildBundles(string bundlePath, BuildTarget target, bool buildBundledAssets, bool buildBundledLevels, bool force = false, List<LevelInfo> buildOnlyLevels = null)
     {
         DateTime startTime = DateTime.Now;
         Debug.Log($"AssetBundle build started - {startTime:yyyy-MM-dd HH:mm:ss.fff}");
@@ -218,6 +219,7 @@ public class BuildTools
 
         if (!Directory.Exists(path))
             Directory.CreateDirectory(path);
+        var lastWriteTime = Directory.GetLastWriteTime(path);
 
         BuildAssetBundleOptions assetBundleOptions = BuildAssetBundleOptions.UncompressedAssetBundle;
         if (force)
@@ -226,18 +228,35 @@ public class BuildTools
             assetBundleOptions |= BuildAssetBundleOptions.ForceRebuildAssetBundle;
         }
 
-        if (buildBundledLevels)
-            BuildLevelBundles(path, target, assetBundleOptions, buildOnlyLevels);
+        var ok = true;
+        try
+        {
+            if (buildBundledLevels)
+                ok &= BuildLevelBundles(path, target, assetBundleOptions, buildOnlyLevels);
 
-        if (buildBundledAssets)
-            BundledResourceBuilder.BuildBundles(path, target, assetBundleOptions);
+            if (buildBundledAssets)
+                ok &= BundledResourceBuilder.BuildBundles(path, target, assetBundleOptions);
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            ok = false;
+        }
 
         DateTime endTime = DateTime.Now;
-        Debug.Log($"AssetBundle build finished - {endTime:yyyy-MM-dd HH:mm:ss.fff}");
+
+        // Set write time so tools can show time since the last successful build
+        Directory.SetLastWriteTime(path, ok ? endTime : lastWriteTime);
+
+        if (ok)
+            Debug.Log($"AssetBundle build finished - {endTime:yyyy-MM-dd HH:mm:ss.fff}");
+        else
+            Debug.LogError($"AssetBundle build failed - {endTime:yyyy-MM-dd HH:mm:ss.fff}");
         Debug.Log($"Duration: {endTime - startTime}");
+        return ok;
     }
 
-    public static void BuildLevelBundles(string path, BuildTarget target, BuildAssetBundleOptions assetBundleOptions, List<LevelInfo> buildOnlyLevels = null)
+    static bool BuildLevelBundles(string path, BuildTarget target, BuildAssetBundleOptions assetBundleOptions, List<LevelInfo> buildOnlyLevels = null)
     {
         var builds = new List<AssetBundleBuild>();
         foreach (var levelInfo in LoadLevelInfos())
@@ -258,12 +277,15 @@ public class BuildTools
 
         // TODO (mogensh) Settle on what buildpipeline to use. LegacyBuildPipeline uses SBP internally and is faster.      
         //        LegacyBuildPipeline.BuildAssetBundles(path, builds.ToArray(), assetBundleOptions, EditorUserBuildSettings.activeBuildTarget);
-        BuildPipeline.BuildAssetBundles(path, builds.ToArray(), assetBundleOptions, EditorUserBuildSettings.activeBuildTarget);
-
-        // Set write time so tools can show time since build
-        Directory.SetLastWriteTime(path, DateTime.Now);
+        var manifest = BuildPipeline.BuildAssetBundles(path, builds.ToArray(), assetBundleOptions, EditorUserBuildSettings.activeBuildTarget);
+        if (manifest == null)
+        {
+            Debug.LogError("Building the level bundles failed");
+            return false;
+        }
 
         Debug.Log("Scene cooking done");
+        return true;
     }
 
     static string GetBuildName()
@@ -509,7 +531,8 @@ public class BuildTools
 
         Directory.CreateDirectory(buildPath);
 
-        BuildBundles(bundlePath, target, true, true, true);
+        if (!BuildBundles(bundlePath, target, true, true, true))
+            throw new Exception("BuildBundles failed");
         var res = BuildGame(buildPath, executableName, target, BuildOptions.None, buildName, useIL2CPP);
 
         if (!res)
@@ -612,7 +635,8 @@ public class BuildTools
 
         Directory.CreateDirectory(buildPath);
 
-        BuildBundles(bundlePath, target, true, true, true);
+        if (!BuildBundles(bundlePath, target, true, true, true))
+            throw new Exception("BuildBundles failed");
         var res = BuildGame(buildPath, executableName, target, BuildOptions.None, buildName, useIL2CPP);
 
         if (!res)
@@ -634,7 +658,8 @@ public class BuildTools
         string executableName = Application.productName;
 
         Directory.CreateDirectory(buildPath);
-        BuildBundles(bundlePath, target, true, true, true);
+        if (!BuildBundles(bundlePath, target, true, true, true))
+            throw new Exception("BuildBundles failed");
         var res = BuildGame(buildPath, executableName, target, BuildOptions.None, buildName, true);
 
         if (!res)
@@ -673,7 +698,8 @@ public class BuildTools
         string executableName = Application.productName;
 
         Directory.CreateDirectory(buildPath);
-        BuildBundles(bundlePath, target, true, true, true);
+        if (!BuildBundles(bundlePath, target, true, true, true))
+            throw new Exception("BuildBundles failed");
         var res = BuildGame(buildPath, executableName, target, BuildOptions.None, buildName, true);
 
         if (!res)
@@ -747,7 +773,8 @@ public class BuildTools
         string executableName = "server-linux.x86_64";
 
         Directory.CreateDirectory(buildPath);
-        BuildBundles(buildPath, target, true, true, true);
+        if (!BuildBundles(buildPath, target, true, true, true))
+            throw new Exception("BuildBundles failed");
         var res = BuildGame(buildPath, executableName, target, BuildOptions.EnableHeadlessMode, buildName, false);
 
         if (!res)

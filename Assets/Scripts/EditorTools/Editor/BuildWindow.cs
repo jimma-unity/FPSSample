@@ -323,7 +323,12 @@ public class BuildWindow : EditorWindow
             // Building clears the layout groups of the window that is being drawn, so wait until that is done
             EditorApplication.delayCall += () =>
             {
-                BuildTools.BuildBundles(GetBundlePath(buildTarget), buildTarget, buildBundledAssets, buildBundledLevels, s_ForceBuildBundles, buildOnlyLevels);
+                if (!BuildTools.BuildBundles(GetBundlePath(buildTarget), buildTarget, buildBundledAssets, buildBundledLevels, s_ForceBuildBundles, buildOnlyLevels))
+                {
+                    EditorUtility.DisplayDialog("Bundle build failed", "Not all bundles were built. See the Console for the errors.", "Ok");
+                    return;
+                }
+
                 if (buildTarget == BuildTarget.PS4)
                 {
                     // Copy the asset bundles into the PS4 game folder too
