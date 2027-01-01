@@ -58,7 +58,7 @@ public class AnimGraph_StateSelector : AnimGraphAsset
             m_Owner = owner;
             m_AnimStateOwner = animStateOwner;
             
-            animStateMixer = AnimationMixerPlayable.Create(m_graph, 0, true);
+            animStateMixer = AnimationMixerPlayable.Create(m_graph, 0);
             m_RootPlayable = animStateMixer;
 
 
