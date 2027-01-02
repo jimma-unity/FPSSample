@@ -2,9 +2,6 @@ using UnityEngine;
 using System;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.HighDefinition;
-#if UNITY_EDITOR
-using UnityEditor;
-#endif
 
 public class DebugOverlay : MonoBehaviour
 {
@@ -36,14 +33,6 @@ public class DebugOverlay : MonoBehaviour
     {
         m_LineMaterial = new Material(lineShaderProc);
         m_line3DBuffer = new Line3DBuffer();
-
-#if UNITY_EDITOR
-        Camera[] sceneCameras = UnityEditor.SceneView.GetAllSceneCameras();
-        foreach(var camera in sceneCameras)
-        {
-            camera.gameObject.AddComponent<DebugOverlayCamera>();
-        }
-#endif
     }
 
     public void Init()
@@ -469,15 +458,6 @@ public class DebugOverlay : MonoBehaviour
     }
 
     static char[] _buf = new char[1024];
-
-    void OnPostRender()
-    {
-        m_LineMaterial.SetPass(0);
-        Graphics.DrawProceduralNow(MeshTopology.Triangles, m_NumLinesToDraw * 6, 1);
-
-        instanceMaterialProc.SetPass(0);
-        Graphics.DrawProceduralNow(MeshTopology.Triangles, m_NumQuadsToDraw * 6, 1);
-    }
 
     public static void Render(HDCamera hdCamera, CommandBuffer cmd)
     {

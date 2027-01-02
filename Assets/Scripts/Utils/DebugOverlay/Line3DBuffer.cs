@@ -48,12 +48,6 @@ public class Line3DBuffer
         //  m_Line3DMaterial.SetVector("scales", new Vector4(1.0f / width, 1.0f / height, 1.0f / 1280.0f, 1.0f / 720.0f));
     }
 
-    public void Draw()
-    {
-        m_Line3DMaterial.SetPass(0);
-        Graphics.DrawProceduralNow(MeshTopology.Triangles, m_NumLine3DsToDraw * 6, 1);
-    }
-
     public void HDDraw(UnityEngine.Rendering.CommandBuffer cmd)
     {
         cmd.DrawProcedural(Matrix4x4.identity, m_Line3DMaterial, 0, MeshTopology.Triangles, m_NumLine3DsToDraw * 6, 1);
